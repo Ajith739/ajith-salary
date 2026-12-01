@@ -30,7 +30,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $phone = sanitize($_POST['phone'] ?? '');
             $notes = sanitize($_POST['notes'] ?? '');
 
-            if (empty($name)) {
+            if (!consumeIdempotencyKey($_POST['idempotency_key'] ?? null)) {
+                $successMsg = 'This friend entry was already recorded.';
+            } elseif (empty($name)) {
                 $errorMsg = 'Friend name is required.';
             } else {
                 $stmt = $db->prepare('INSERT INTO friends (user_id, name, phone, notes) VALUES (?, ?, ?, ?)');
@@ -63,7 +65,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $ownStmt = $db->prepare('SELECT id FROM friends WHERE id = ? AND user_id = ? LIMIT 1');
             $ownStmt->execute([$friendId, $userId]);
 
-            if (!$ownStmt->fetch() || $amount <= 0 || !isValidDate($date)) {
+            if (!consumeIdempotencyKey($_POST['idempotency_key'] ?? null)) {
+                $successMsg = 'This transaction was already recorded.';
+            } elseif (!$ownStmt->fetch() || $amount <= 0 || !isValidDate($date)) {
                 $errorMsg = 'Please provide valid transaction details.';
             } else {
                 $stmt = $db->prepare(

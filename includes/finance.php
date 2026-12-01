@@ -288,23 +288,31 @@ function getMonthlyFinancialsBatch(int $userId, array $periods, bool $generateMi
     }
 
     $db = getDB();
-    $ymCodes = [];
+    $uniquePairs = [];
+    $tupleSqlParts = [];
+    $tupleParams = [$userId];
     foreach ($periods as $p) {
-        $ymCodes[] = ((int)$p['year'] * 100) + (int)$p['month'];
+        $y = (int)$p['year'];
+        $m = (int)$p['month'];
+        $k = $y . '-' . $m;
+        if (!isset($uniquePairs[$k])) {
+            $uniquePairs[$k] = ['year' => $y, 'month' => $m];
+            $tupleSqlParts[] = '(?, ?)';
+            $tupleParams[] = $y;
+            $tupleParams[] = $m;
+        }
     }
-    $ymCodes = array_values(array_unique($ymCodes));
 
-    $placeholders = implode(',', array_fill(0, count($ymCodes), '?'));
-    $params = array_merge([$userId], $ymCodes);
+    $inTuples = implode(', ', $tupleSqlParts);
 
     $stmt = $db->prepare(
         "SELECT year, month, working_days, salary, additional_income, travel_expense, recharge_expense,
                 recurring_expense, personal_expense, friend_money, emi_total,
                 total_income, total_expenses, savings, savings_rate, opening_balance, closing_balance, is_generated
          FROM monthly_financials
-         WHERE user_id = ? AND ((year * 100) + month) IN ({$placeholders})"
+         WHERE user_id = ? AND (year, month) IN ({$inTuples})"
     );
-    $stmt->execute($params);
+    $stmt->execute($tupleParams);
     $rows = $stmt->fetchAll();
 
     $byKey = [];
@@ -330,6 +338,9 @@ function getMonthlyFinancialsBatch(int $userId, array $periods, bool $generateMi
             'closing_balance' => (float)$row['closing_balance'],
             'is_generated' => (int)$row['is_generated']
         ];
+        if ((int)$row['is_generated'] === 1) {
+            $GLOBALS['__finance_cache'][$userId]['monthly'][$k] = $byKey[$k];
+        }
     }
 
     if ($generateMissing) {

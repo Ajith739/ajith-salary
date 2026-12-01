@@ -32,12 +32,21 @@ if ($isYearView) {
         $allYearPeriods[] = ['year' => $year, 'month' => $m];
     }
 
-    // Batch fetch & generate only missing months up to $maxM
-    $periodsToEnsure = array_slice($allYearPeriods, 0, $maxM);
-    if (!empty($periodsToEnsure)) {
-        getMonthlyFinancialsBatch($userId, $periodsToEnsure, true);
-    }
+    // Single batch read of all 12 months; only generate missing historical/current months if needed
     $yearRecords = getMonthlyFinancialsBatch($userId, $allYearPeriods, false);
+    $missingPeriods = [];
+    for ($m = 1; $m <= $maxM; $m++) {
+        $k = $year . '-' . $m;
+        if (empty($yearRecords[$k]['is_generated'])) {
+            $missingPeriods[] = ['year' => $year, 'month' => $m];
+        }
+    }
+    if (!empty($missingPeriods)) {
+        $generated = getMonthlyFinancialsBatch($userId, $missingPeriods, true);
+        foreach ($generated as $k => $rec) {
+            $yearRecords[$k] = $rec;
+        }
+    }
 
     $displayMonthly = [
         'salary' => 0.0, 'additional_income' => 0.0, 'total_income' => 0.0,
@@ -81,9 +90,6 @@ if ($isYearView) {
     $stmt->execute([$userId, $yrRange['start'], $yrRange['end']]);
     $expenseCategories = $stmt->fetchAll();
 } else {
-    $monthly = getMonthlyFinancialRecord($userId, $year, $month);
-    $displayMonthly = $monthly;
-
     $chartPeriods = [];
     for ($i = 5; $i >= 0; $i--) {
         $cm = $month - $i;
@@ -95,6 +101,8 @@ if ($isYearView) {
         $chartPeriods[] = ['year' => $cy, 'month' => $cm];
     }
     $chartRecords = getMonthlyFinancialsBatch($userId, $chartPeriods, true);
+    $monthly = getMonthlyFinancialRecord($userId, $year, $month);
+    $displayMonthly = $monthly;
     $chartData = [];
     foreach ($chartPeriods as $p) {
         $mf = $chartRecords[$p['year'] . '-' . $p['month']];

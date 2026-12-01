@@ -8,6 +8,7 @@ window.FinanceCharts = (function() {
 
     const instances = new Map();
     const renderers = [];
+    let observer = null;
 
     function formatINR(val) {
         if (typeof val !== 'number') val = parseFloat(val) || 0;
@@ -54,6 +55,18 @@ window.FinanceCharts = (function() {
         }
     }
 
+    function destroyAll() {
+        instances.forEach(chart => {
+            try { chart.destroy(); } catch (e) {}
+        });
+        instances.clear();
+        renderers.length = 0;
+        if (observer) {
+            observer.disconnect();
+            observer = null;
+        }
+    }
+
     function showEmptyChartState(canvas, message) {
         const parent = canvas.parentElement;
         if (!parent) return;
@@ -79,24 +92,23 @@ window.FinanceCharts = (function() {
         if (empty) empty.remove();
     }
 
-    function registerRenderer(fn) {
-        renderers.push(fn);
-    }
-
     function observeAndRender(canvasId, renderFn) {
         const canvas = document.getElementById(canvasId);
         if (!canvas) return;
-        registerRenderer(renderFn);
+        renderers.push({ canvasId, renderFn });
 
         if ('IntersectionObserver' in window) {
-            const observer = new IntersectionObserver((entries, obs) => {
-                entries.forEach(entry => {
-                    if (entry.isIntersecting) {
-                        obs.unobserve(entry.target);
-                        renderFn();
-                    }
-                });
-            }, { rootMargin: '120px' });
+            if (!observer) {
+                observer = new IntersectionObserver((entries, obs) => {
+                    entries.forEach(entry => {
+                        if (entry.isIntersecting) {
+                            obs.unobserve(entry.target);
+                            const item = renderers.find(r => r.canvasId === entry.target.id);
+                            if (item) item.renderFn();
+                        }
+                    });
+                }, { rootMargin: '120px' });
+            }
             observer.observe(canvas);
         } else {
             renderFn();
@@ -104,8 +116,10 @@ window.FinanceCharts = (function() {
     }
 
     window.addEventListener('myfinance:themechange', () => {
-        renderers.forEach(fn => {
-            try { fn(); } catch (e) {}
+        renderers.forEach(item => {
+            if (document.getElementById(item.canvasId)) {
+                try { item.renderFn(); } catch (e) {}
+            }
         });
     });
 
@@ -121,8 +135,7 @@ window.FinanceCharts = (function() {
         clearEmptyChartState(canvas);
 
         const c = getThemeColors();
-        const ctx = canvas.getContext('2d');
-        const chart = new Chart(ctx, {
+        const chart = new Chart(canvas.getContext('2d'), {
             type: 'line',
             data: {
                 labels: chartData.map(d => d.label),
@@ -168,7 +181,7 @@ window.FinanceCharts = (function() {
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-                animation: { duration: 250 },
+                animation: false,
                 interaction: { intersect: false, mode: 'index' },
                 plugins: {
                     legend: {
@@ -180,7 +193,7 @@ window.FinanceCharts = (function() {
                             usePointStyle: true,
                             pointStyle: 'circle',
                             boxWidth: 8,
-                            padding: 16
+                            padding: 14
                         }
                     },
                     tooltip: {
@@ -231,13 +244,12 @@ window.FinanceCharts = (function() {
         clearEmptyChartState(canvas);
 
         const c = getThemeColors();
-        const ctx = canvas.getContext('2d');
         const palette = [
             '#4F46E5', '#0284C7', '#059669', '#D97706', '#DC2626',
             '#7C3AED', '#0D9488', '#DB2777', '#2563EB', '#64748B'
         ];
 
-        const chart = new Chart(ctx, {
+        const chart = new Chart(canvas.getContext('2d'), {
             type: 'doughnut',
             data: {
                 labels: valid.map(cat => cat.category || cat.name),
@@ -252,7 +264,7 @@ window.FinanceCharts = (function() {
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-                animation: { duration: 250 },
+                animation: false,
                 cutout: '68%',
                 plugins: {
                     legend: {
@@ -303,9 +315,7 @@ window.FinanceCharts = (function() {
         clearEmptyChartState(canvas);
 
         const c = getThemeColors();
-        const ctx = canvas.getContext('2d');
-
-        const chart = new Chart(ctx, {
+        const chart = new Chart(canvas.getContext('2d'), {
             data: {
                 labels: cumulativeData.map(d => d.label),
                 datasets: [
@@ -338,7 +348,7 @@ window.FinanceCharts = (function() {
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-                animation: { duration: 250 },
+                animation: false,
                 interaction: { intersect: false, mode: 'index' },
                 plugins: {
                     legend: {
@@ -350,7 +360,7 @@ window.FinanceCharts = (function() {
                             usePointStyle: true,
                             pointStyle: 'circle',
                             boxWidth: 8,
-                            padding: 16
+                            padding: 14
                         }
                     },
                     tooltip: {
@@ -416,7 +426,7 @@ window.FinanceCharts = (function() {
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-                animation: { duration: 250 },
+                animation: false,
                 plugins: {
                     legend: { display: false },
                     tooltip: {
@@ -498,7 +508,7 @@ window.FinanceCharts = (function() {
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-                animation: { duration: 250 },
+                animation: false,
                 interaction: { mode: 'index', intersect: false },
                 plugins: {
                     legend: {
@@ -510,7 +520,7 @@ window.FinanceCharts = (function() {
                             usePointStyle: true,
                             pointStyle: 'circle',
                             boxWidth: 8,
-                            padding: 16
+                            padding: 14
                         }
                     },
                     tooltip: {
@@ -550,6 +560,7 @@ window.FinanceCharts = (function() {
 
     return {
         formatINR,
+        destroyAll,
         observeAndRender,
         createCashFlowChart,
         createExpenseDonutChart,

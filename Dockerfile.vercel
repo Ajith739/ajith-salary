@@ -7,6 +7,9 @@ RUN install-php-extensions pdo_mysql calendar opcache 2>/dev/null \
     || docker-php-ext-install pdo_mysql calendar opcache
 
 # Production PHP & FrankenPHP Caddy configuration
+# Note: Build with `podman build --format=docker -f Dockerfile.vercel -t myfinance .`
+# when using Podman if you need Docker-format image metadata; OCI platforms should
+# probe /health.php (liveness) and /ready.php (DB readiness) externally.
 COPY docker/php.ini /usr/local/etc/php/conf.d/99-myfinance.ini
 COPY docker/Caddyfile /etc/caddy/Caddyfile
 

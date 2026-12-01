@@ -38,7 +38,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $result = registerUser($name, $email, $password);
             if ($result['success']) {
-                loginUser($email, $password);
+                loginUser($email, $password, AUTH_REMEMBER_DEFAULT);
                 header('Location: dashboard.php');
                 exit;
             }
@@ -108,9 +108,9 @@ $csrfToken = generateCSRFToken();
 
                 <div class="form-group-custom">
                     <label for="password">Password <span class="required-mark">*</span></label>
-                    <div class="input-icon-wrap">
+                    <div class="input-icon-wrap has-trailing">
                         <i class="fas fa-lock" aria-hidden="true"></i>
-                        <input type="password" id="password" name="password" placeholder="Min. 6 characters" required minlength="6" autocomplete="new-password" style="padding-right: 42px;">
+                        <input type="password" id="password" name="password" placeholder="Min. 6 characters" required minlength="6" autocomplete="new-password">
                         <button type="button" class="password-toggle" id="togglePwdBtn"
                                 aria-label="Show password" aria-pressed="false" onclick="toggleRegPassword()">
                             <i class="fas fa-eye" aria-hidden="true"></i>

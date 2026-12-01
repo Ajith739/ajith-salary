@@ -44,7 +44,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $isRecurring = isset($_POST['is_recurring']) ? 1 : 0;
             $notes = sanitize($_POST['notes'] ?? '');
 
-            if (empty($title) || $amount <= 0 || !isValidDate($expenseDate)) {
+            if (!consumeIdempotencyKey($_POST['idempotency_key'] ?? null)) {
+                $successMsg = 'This expense was already recorded.';
+            } elseif (empty($title) || $amount <= 0 || !isValidDate($expenseDate)) {
                 $errorMsg = 'Please provide a valid title, positive amount, and date.';
             } else {
                 $stmt = $db->prepare(
@@ -490,10 +492,10 @@ include __DIR__ . '/../includes/header.php';
 </div>
 
 <script>
-const EXPENSE_CATEGORIES = <?= json_encode(array_column($categories, 'name')) ?>;
+window.EXPENSE_CATEGORIES = <?= json_encode(array_column($categories, 'name')) ?>;
 
 function openAddExpenseModal() {
-    const categoryOptions = EXPENSE_CATEGORIES.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+    const categoryOptions = window.EXPENSE_CATEGORIES.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
     const html = `
         <form method="POST" action="">
             <input type="hidden" name="csrf_token" value="<?= e($csrfToken) ?>">
@@ -552,7 +554,7 @@ function openAddExpenseModal() {
 
 function openEditExpenseModal(exp) {
     if (!exp) return;
-    const catOptions = EXPENSE_CATEGORIES.map(c => `<option value="${escapeHtml(c)}" ${exp.category === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('');
+    const catOptions = window.EXPENSE_CATEGORIES.map(c => `<option value="${escapeHtml(c)}" ${exp.category === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('');
     const paymentMethods = ['upi', 'cash', 'bank', 'card'];
     const payOptions = paymentMethods.map(p => `<option value="${p}" ${exp.payment_method === p ? 'selected' : ''}>${p.toUpperCase()}</option>`).join('');
 

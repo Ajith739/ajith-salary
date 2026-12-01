@@ -54,14 +54,20 @@ $csrfToken = generateCSRFToken();
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <!-- Bootstrap 5 CSS (grid & utilities) -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <!-- Font Awesome 6 -->
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
-    <!-- Centralized Fintech Design System -->
+    <!-- Centralized Fintech Design System (critical, zero Bootstrap CSS bloat) -->
     <link href="<?= e(assetUrl('assets/css/style.css')) ?>" rel="stylesheet">
+
+    <!-- Font Awesome 6 (non-blocking async load) -->
+    <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet"></noscript>
 </head>
-<body class="theme-<?= e($userTheme) ?>">
+<body class="theme-<?= e($userTheme) ?>"
+      data-chart-lib="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"
+      data-charts-helper="<?= e(assetUrl('assets/js/charts.js')) ?>">
+
+    <!-- Top Navigation Progress Indicator -->
+    <div class="nav-progress-bar" id="navProgressBar" aria-hidden="true"></div>
 
     <!-- Mobile Sidebar Backdrop -->
     <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
@@ -71,7 +77,7 @@ $csrfToken = generateCSRFToken();
         <!-- ─── SIDEBAR ─── -->
         <aside class="sidebar" id="sidebar" aria-label="Sidebar Navigation">
             <div class="sidebar-header">
-                <a href="dashboard.php" class="sidebar-logo">
+                <a href="dashboard.php" class="sidebar-logo" data-nav-page="dashboard">
                     <div class="logo-icon" aria-hidden="true">
                         <i class="fas fa-chart-pie"></i>
                     </div>
@@ -86,7 +92,7 @@ $csrfToken = generateCSRFToken();
                 <div class="nav-group">
                     <div class="nav-group-label">Overview</div>
                     <ul class="nav-list">
-                        <li class="nav-item <?= PAGE_ID === 'dashboard' ? 'active' : '' ?>">
+                        <li class="nav-item <?= PAGE_ID === 'dashboard' ? 'active' : '' ?>" data-nav-page="dashboard">
                             <a href="dashboard.php" <?= PAGE_ID === 'dashboard' ? 'aria-current="page"' : '' ?>>
                                 <i class="fas fa-th-large" aria-hidden="true"></i><span>Dashboard</span>
                             </a>
@@ -97,27 +103,27 @@ $csrfToken = generateCSRFToken();
                 <div class="nav-group">
                     <div class="nav-group-label">Financial Management</div>
                     <ul class="nav-list">
-                        <li class="nav-item <?= PAGE_ID === 'income' ? 'active' : '' ?>">
+                        <li class="nav-item <?= PAGE_ID === 'income' ? 'active' : '' ?>" data-nav-page="income">
                             <a href="income.php" <?= PAGE_ID === 'income' ? 'aria-current="page"' : '' ?>>
                                 <i class="fas fa-wallet" aria-hidden="true"></i><span>Income</span>
                             </a>
                         </li>
-                        <li class="nav-item <?= PAGE_ID === 'expenses' ? 'active' : '' ?>">
+                        <li class="nav-item <?= PAGE_ID === 'expenses' ? 'active' : '' ?>" data-nav-page="expenses">
                             <a href="expenses.php" <?= PAGE_ID === 'expenses' ? 'aria-current="page"' : '' ?>>
                                 <i class="fas fa-receipt" aria-hidden="true"></i><span>Expenses</span>
                             </a>
                         </li>
-                        <li class="nav-item <?= PAGE_ID === 'friends' ? 'active' : '' ?>">
+                        <li class="nav-item <?= PAGE_ID === 'friends' ? 'active' : '' ?>" data-nav-page="friends">
                             <a href="friends.php" <?= PAGE_ID === 'friends' ? 'aria-current="page"' : '' ?>>
                                 <i class="fas fa-user-friends" aria-hidden="true"></i><span>Friends</span>
                             </a>
                         </li>
-                        <li class="nav-item <?= PAGE_ID === 'goals' ? 'active' : '' ?>">
+                        <li class="nav-item <?= PAGE_ID === 'goals' ? 'active' : '' ?>" data-nav-page="goals">
                             <a href="goals.php" <?= PAGE_ID === 'goals' ? 'aria-current="page"' : '' ?>>
                                 <i class="fas fa-bullseye" aria-hidden="true"></i><span>Goals</span>
                             </a>
                         </li>
-                        <li class="nav-item <?= PAGE_ID === 'emi' ? 'active' : '' ?>">
+                        <li class="nav-item <?= PAGE_ID === 'emi' ? 'active' : '' ?>" data-nav-page="emi">
                             <a href="emi.php" <?= PAGE_ID === 'emi' ? 'aria-current="page"' : '' ?>>
                                 <i class="fas fa-calculator" aria-hidden="true"></i><span>EMI</span>
                             </a>
@@ -128,27 +134,27 @@ $csrfToken = generateCSRFToken();
                 <div class="nav-group">
                     <div class="nav-group-label">Planning &amp; Analysis</div>
                     <ul class="nav-list">
-                        <li class="nav-item <?= PAGE_ID === 'calendar' ? 'active' : '' ?>">
+                        <li class="nav-item <?= PAGE_ID === 'calendar' ? 'active' : '' ?>" data-nav-page="calendar">
                             <a href="calendar-view.php" <?= PAGE_ID === 'calendar' ? 'aria-current="page"' : '' ?>>
                                 <i class="fas fa-calendar-alt" aria-hidden="true"></i><span>Calendar</span>
                             </a>
                         </li>
-                        <li class="nav-item <?= PAGE_ID === 'analytics' ? 'active' : '' ?>">
+                        <li class="nav-item <?= PAGE_ID === 'analytics' ? 'active' : '' ?>" data-nav-page="analytics">
                             <a href="analytics.php" <?= PAGE_ID === 'analytics' ? 'aria-current="page"' : '' ?>>
                                 <i class="fas fa-chart-line" aria-hidden="true"></i><span>Analytics</span>
                             </a>
                         </li>
-                        <li class="nav-item <?= PAGE_ID === 'forecast' ? 'active' : '' ?>">
+                        <li class="nav-item <?= PAGE_ID === 'forecast' ? 'active' : '' ?>" data-nav-page="forecast">
                             <a href="forecast.php" <?= PAGE_ID === 'forecast' ? 'aria-current="page"' : '' ?>>
                                 <i class="fas fa-arrow-trend-up" aria-hidden="true"></i><span>Forecast</span>
                             </a>
                         </li>
-                        <li class="nav-item <?= PAGE_ID === 'reports' ? 'active' : '' ?>">
+                        <li class="nav-item <?= PAGE_ID === 'reports' ? 'active' : '' ?>" data-nav-page="reports">
                             <a href="reports.php" <?= PAGE_ID === 'reports' ? 'aria-current="page"' : '' ?>>
                                 <i class="fas fa-file-alt" aria-hidden="true"></i><span>Reports</span>
                             </a>
                         </li>
-                        <li class="nav-item <?= PAGE_ID === 'networth' ? 'active' : '' ?>">
+                        <li class="nav-item <?= PAGE_ID === 'networth' ? 'active' : '' ?>" data-nav-page="networth">
                             <a href="net-worth.php" <?= PAGE_ID === 'networth' ? 'aria-current="page"' : '' ?>>
                                 <i class="fas fa-coins" aria-hidden="true"></i><span>Net Worth</span>
                             </a>
@@ -159,15 +165,18 @@ $csrfToken = generateCSRFToken();
                 <div class="nav-group">
                     <div class="nav-group-label">Account</div>
                     <ul class="nav-list">
-                        <li class="nav-item <?= PAGE_ID === 'settings' ? 'active' : '' ?>">
+                        <li class="nav-item <?= PAGE_ID === 'settings' ? 'active' : '' ?>" data-nav-page="settings">
                             <a href="settings.php" <?= PAGE_ID === 'settings' ? 'aria-current="page"' : '' ?>>
                                 <i class="fas fa-cog" aria-hidden="true"></i><span>Settings</span>
                             </a>
                         </li>
                         <li class="nav-item">
-                            <a href="logout.php">
-                                <i class="fas fa-sign-out-alt" aria-hidden="true"></i><span>Logout</span>
-                            </a>
+                            <form method="POST" action="logout.php" class="nav-logout-form" data-no-pjax="true">
+                                <input type="hidden" name="csrf_token" value="<?= e($csrfToken) ?>">
+                                <button type="submit" class="nav-logout-btn">
+                                    <i class="fas fa-sign-out-alt" aria-hidden="true"></i><span>Logout</span>
+                                </button>
+                            </form>
                         </li>
                     </ul>
                 </div>
@@ -196,8 +205,8 @@ $csrfToken = generateCSRFToken();
                         <i class="fas fa-bars" aria-hidden="true"></i>
                     </button>
                     <div class="page-title-area">
-                        <h1 class="page-title"><?= e(PAGE_TITLE) ?></h1>
-                        <p class="page-subtitle"><?= e(PAGE_SUBTITLE) ?></p>
+                        <h1 class="page-title" id="topPageTitle"><?= e(PAGE_TITLE) ?></h1>
+                        <p class="page-subtitle" id="topPageSubtitle"><?= e(PAGE_SUBTITLE) ?></p>
                     </div>
                 </div>
                 <div class="top-bar-right">
@@ -213,4 +222,8 @@ $csrfToken = generateCSRFToken();
                 </div>
             </header>
 
-            <div class="content-wrapper">
+            <div class="content-wrapper"
+                 id="pjaxContent"
+                 data-page-id="<?= e(PAGE_ID) ?>"
+                 data-page-title="<?= e(PAGE_TITLE) ?>"
+                 data-page-subtitle="<?= e(PAGE_SUBTITLE) ?>">

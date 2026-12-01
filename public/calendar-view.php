@@ -49,7 +49,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $paymentMethod = in_array($_POST['payment_method'] ?? '', $allowedPaymentMethods, true) ? $_POST['payment_method'] : 'cash';
             $notes = sanitize($_POST['notes'] ?? '');
 
-            if (empty($title) || $amount <= 0 || !isValidDate($expenseDate)) {
+            if (!consumeIdempotencyKey($_POST['idempotency_key'] ?? null)) {
+                $successMsg = 'This expense was already logged.';
+            } elseif (empty($title) || $amount <= 0 || !isValidDate($expenseDate)) {
                 $errorMsg = 'Please provide a valid title, positive amount, and date.';
             } else {
                 $stmt = $db->prepare(
@@ -126,7 +128,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $calData = getCalendarData($year, $month, $settings);
 $workingDays = getWorkingDays($year, $month, $settings);
-$dailyTravel = (float)($settings['daily_travel_cost'] > 0 ? $settings['daily_travel_cost'] : 40);
+$dailyTravel = isset($settings['daily_travel_cost']) ? (float)$settings['daily_travel_cost'] : 40.0;
 $totalTravelCost = $workingDays * $dailyTravel;
 $daysInMonth = $calData['daysInMonth'];
 $holidaysCount = $daysInMonth - $workingDays;

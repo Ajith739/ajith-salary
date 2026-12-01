@@ -35,7 +35,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $startDate = trim($_POST['start_date'] ?? date('Y-m-d'));
             $notes = sanitize($_POST['notes'] ?? '');
 
-            if (empty($name) || $principal <= 0 || $tenure <= 0 || !isValidDate($startDate)) {
+            if (!consumeIdempotencyKey($_POST['idempotency_key'] ?? null)) {
+                $successMsg = 'This loan was already added.';
+            } elseif (empty($name) || $principal <= 0 || $tenure <= 0 || !isValidDate($startDate)) {
                 $errorMsg = 'Please enter valid loan parameters.';
             } else {
                 $emiData = calculateEMI($principal, $rate, $tenure);
@@ -369,45 +371,51 @@ function calcEMI(p, rAnnual, n) {
     return { emi, interest, total };
 }
 
-const pSlider = document.getElementById('principalSlider');
-const rSlider = document.getElementById('rateSlider');
-const tSlider = document.getElementById('tenureSlider');
+(function() {
+    const pSlider = document.getElementById('principalSlider');
+    const rSlider = document.getElementById('rateSlider');
+    const tSlider = document.getElementById('tenureSlider');
 
-function updateCalculator() {
-    const p = parseFloat(pSlider.value);
-    const r = parseFloat(rSlider.value);
-    const t = parseInt(tSlider.value, 10);
+    function updateCalculator() {
+        if (!pSlider || !rSlider || !tSlider) return;
+        const p = parseFloat(pSlider.value);
+        const r = parseFloat(rSlider.value);
+        const t = parseInt(tSlider.value, 10);
 
-    document.getElementById('principalDisplay').textContent = formatINRClient(p);
-    document.getElementById('rateDisplay').textContent = r + '%';
-    const yrs = (t / 12).toFixed(1);
-    document.getElementById('tenureDisplay').textContent = `${t} Months (${yrs} Yrs)`;
+        document.getElementById('principalDisplay').textContent = formatINRClient(p);
+        document.getElementById('rateDisplay').textContent = r + '%';
+        const yrs = (t / 12).toFixed(1);
+        document.getElementById('tenureDisplay').textContent = `${t} Months (${yrs} Yrs)`;
 
-    const res = calcEMI(p, r, t);
-    document.getElementById('emiResult').textContent = formatINRClient(res.emi);
-    document.getElementById('interestResult').textContent = formatINRClient(res.interest);
-    document.getElementById('payableResult').textContent = formatINRClient(res.total);
+        const res = calcEMI(p, r, t);
+        document.getElementById('emiResult').textContent = formatINRClient(res.emi);
+        document.getElementById('interestResult').textContent = formatINRClient(res.interest);
+        document.getElementById('payableResult').textContent = formatINRClient(res.total);
 
-    const pPct = res.total > 0 ? Math.round((p / res.total) * 100) : 100;
-    const iPct = 100 - pPct;
+        const pPct = res.total > 0 ? Math.round((p / res.total) * 100) : 100;
+        const iPct = 100 - pPct;
 
-    document.getElementById('principalSharePct').textContent = pPct + '%';
-    document.getElementById('interestSharePct').textContent = iPct + '%';
-    document.getElementById('principalShareBar').style.width = pPct + '%';
-    document.getElementById('interestShareBar').style.width = iPct + '%';
-}
+        document.getElementById('principalSharePct').textContent = pPct + '%';
+        document.getElementById('interestSharePct').textContent = iPct + '%';
+        document.getElementById('principalShareBar').style.width = pPct + '%';
+        document.getElementById('interestShareBar').style.width = iPct + '%';
+    }
 
-[pSlider, rSlider, tSlider].forEach(slider => slider.addEventListener('input', updateCalculator));
-updateCalculator();
+    if (pSlider && rSlider && tSlider) {
+        [pSlider, rSlider, tSlider].forEach(slider => slider.addEventListener('input', updateCalculator));
+        updateCalculator();
+    }
 
-function showLiveAmortizationSchedule() {
-    renderScheduleModal(
-        parseFloat(pSlider.value),
-        parseFloat(rSlider.value),
-        parseInt(tSlider.value, 10),
-        'Calculated Loan Schedule'
-    );
-}
+    window.showLiveAmortizationSchedule = function() {
+        if (!pSlider || !rSlider || !tSlider) return;
+        renderScheduleModal(
+            parseFloat(pSlider.value),
+            parseFloat(rSlider.value),
+            parseInt(tSlider.value, 10),
+            'Calculated Loan Schedule'
+        );
+    };
+})();
 
 function viewLoanSchedule(loan) {
     renderScheduleModal(

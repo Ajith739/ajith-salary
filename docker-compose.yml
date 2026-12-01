@@ -1,0 +1,60 @@
+services:
+  db:
+    image: mysql:8.0
+    container_name: myfinance-db
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-myfinance}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-myfinance_local_root}
+      LOAD_DEMO_DATA: ${LOAD_DEMO_DATA:-false}
+    ports:
+      - "${DB_PORT_EXPOSE:-3306}:3306"
+    volumes:
+      - myfinance_mysql_data:/var/lib/mysql
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./docker/mysql/02-seed.sh:/docker-entrypoint-initdb.d/02-seed.sh:ro
+      - ./database/seed.sql:/docker-seed/seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    container_name: myfinance-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${APP_PORT:-8000}:80"
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+      APP_URL: http://localhost:${APP_PORT:-8000}
+      APP_SECRET: ${APP_SECRET:-local_dev_secret_change_in_production}
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-myfinance}
+      DB_USER: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-myfinance_local_root}
+      DB_SSL: "false"
+      PORT: 80
+    volumes:
+      - ./config:/app/config
+      - ./includes:/app/includes
+      - ./public:/app/public
+    healthcheck:
+      test: ["CMD-SHELL", "php -r \"exit(@file_get_contents('http://127.0.0.1/health.php') === false ? 1 : 0);\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  myfinance_mysql_data:
+    name: myfinance_mysql_data

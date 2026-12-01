@@ -8,17 +8,11 @@ require_once __DIR__ . '/../../includes/functions.php';
 require_once __DIR__ . '/../../includes/finance.php';
 
 sendSecurityHeaders(true);
-startSecureSession();
-
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     jsonResponse(['success' => false, 'message' => 'Method not allowed'], 405);
 }
 
-if (!isLoggedIn()) {
-    jsonResponse(['success' => false, 'message' => 'Unauthorized'], 401);
-}
-
-$userId = getCurrentUserId();
+$userId = requireApiAuth();
 $db = getDB();
 
 $currentMonth = (int)date('n');

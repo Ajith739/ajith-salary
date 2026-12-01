@@ -1,17 +1,36 @@
 /**
  * Dashboard Page Logic
- * Renders cash flow and expense breakdown charts with lazy observation & theme sync.
+ * Supports both initial load and PJAX partial-page swaps cleanly.
  */
-document.addEventListener('DOMContentLoaded', () => {
-    if (!window.DASHBOARD_DATA || !window.FinanceCharts) return;
+(function() {
+    'use strict';
 
-    const { chartData, expenseCategories } = window.DASHBOARD_DATA;
+    function initDashboardCharts() {
+        if (!window.DASHBOARD_DATA || !window.FinanceCharts) return;
+        const cashCanvas = document.getElementById('cashFlowChart');
+        const donutCanvas = document.getElementById('expenseDonutChart');
+        if (!cashCanvas && !donutCanvas) return;
 
-    window.FinanceCharts.observeAndRender('cashFlowChart', () => {
-        window.FinanceCharts.createCashFlowChart('cashFlowChart', chartData);
-    });
+        const { chartData, expenseCategories } = window.DASHBOARD_DATA;
 
-    window.FinanceCharts.observeAndRender('expenseDonutChart', () => {
-        window.FinanceCharts.createExpenseDonutChart('expenseDonutChart', expenseCategories);
-    });
-});
+        if (cashCanvas) {
+            window.FinanceCharts.observeAndRender('cashFlowChart', () => {
+                window.FinanceCharts.createCashFlowChart('cashFlowChart', chartData);
+            });
+        }
+        if (donutCanvas) {
+            window.FinanceCharts.observeAndRender('expenseDonutChart', () => {
+                window.FinanceCharts.createExpenseDonutChart('expenseDonutChart', expenseCategories);
+            });
+        }
+    }
+
+    window.initDashboardCharts = initDashboardCharts;
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initDashboardCharts);
+    } else {
+        initDashboardCharts();
+    }
+    window.addEventListener('myfinance:pageload', initDashboardCharts);
+})();

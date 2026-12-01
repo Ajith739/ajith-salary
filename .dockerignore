@@ -3,9 +3,14 @@
 .env
 .env.*
 !.env.example
+!.env.local.example
 node_modules
 vendor
 database
 tests
 README.md
 .DS_Store
+start-local.bat
+start-local.sh
+docker-compose.yml
+Dockerfile.dev

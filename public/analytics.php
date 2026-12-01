@@ -262,35 +262,43 @@ include __DIR__ . '/../includes/header.php';
 </div>
 
 <script>
-document.addEventListener('DOMContentLoaded', () => {
-    if (!window.FinanceCharts) return;
+(function() {
+    function initAnalyticsCharts() {
+        if (!window.FinanceCharts) return;
 
-    const trend = <?= json_encode($trendData) ?>;
-    const cumulativeSavings = <?= json_encode($cumulativeSavingsData) ?>;
-    const categories = <?= json_encode($categoryBreakdown) ?>;
-    const paymentMethods = <?= json_encode($paymentMethods) ?>;
+        const trend = <?= json_encode($trendData) ?>;
+        const cumulativeSavings = <?= json_encode($cumulativeSavingsData) ?>;
+        const categories = <?= json_encode($categoryBreakdown) ?>;
+        const paymentMethods = <?= json_encode($paymentMethods) ?>;
 
-    window.FinanceCharts.observeAndRender('cumulativeSavingsChart', () => {
-        window.FinanceCharts.createCumulativeSavingsChart('cumulativeSavingsChart', cumulativeSavings);
-    });
+        window.FinanceCharts.observeAndRender('cumulativeSavingsChart', () => {
+            window.FinanceCharts.createCumulativeSavingsChart('cumulativeSavingsChart', cumulativeSavings);
+        });
 
-    window.FinanceCharts.observeAndRender('analyticsTrendChart', () => {
-        window.FinanceCharts.createCashFlowChart('analyticsTrendChart', trend);
-    });
+        window.FinanceCharts.observeAndRender('analyticsTrendChart', () => {
+            window.FinanceCharts.createCashFlowChart('analyticsTrendChart', trend);
+        });
 
-    window.FinanceCharts.observeAndRender('analyticsCategoryChart', () => {
-        window.FinanceCharts.createExpenseDonutChart('analyticsCategoryChart', categories);
-    });
+        window.FinanceCharts.observeAndRender('analyticsCategoryChart', () => {
+            window.FinanceCharts.createExpenseDonutChart('analyticsCategoryChart', categories);
+        });
 
-    window.FinanceCharts.observeAndRender('paymentMethodsChart', () => {
-        window.FinanceCharts.createBarChart(
-            'paymentMethodsChart',
-            paymentMethods.map(p => (p.payment_method || '').toUpperCase()),
-            paymentMethods.map(p => parseFloat(p.total) || 0),
-            'Spent (₹)'
-        );
-    });
-});
+        window.FinanceCharts.observeAndRender('paymentMethodsChart', () => {
+            window.FinanceCharts.createBarChart(
+                'paymentMethodsChart',
+                paymentMethods.map(p => (p.payment_method || '').toUpperCase()),
+                paymentMethods.map(p => parseFloat(p.total) || 0),
+                'Spent (₹)'
+            );
+        });
+    }
+
+    if (window.onPageReady) {
+        window.onPageReady(initAnalyticsCharts);
+    } else {
+        document.addEventListener('DOMContentLoaded', initAnalyticsCharts);
+    }
+})();
 </script>
 
 <?php include __DIR__ . '/../includes/footer.php'; ?>

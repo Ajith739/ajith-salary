@@ -28,6 +28,31 @@ CREATE TABLE `users` (
   UNIQUE KEY `uk_email` (`email`)
 ) ENGINE=InnoDB;
 
+-- ─── PERSISTENT USER SESSIONS ───
+CREATE TABLE `user_sessions` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NOT NULL,
+  `selector` VARCHAR(32) NOT NULL,
+  `token_hash` CHAR(64) NOT NULL,
+  `previous_token_hash` CHAR(64) DEFAULT NULL,
+  `device_name` VARCHAR(120) NOT NULL DEFAULT 'Unknown Device',
+  `browser_name` VARCHAR(60) NOT NULL DEFAULT 'Browser',
+  `os_name` VARCHAR(60) NOT NULL DEFAULT 'Unknown OS',
+  `device_type` ENUM('desktop','mobile','tablet','other') NOT NULL DEFAULT 'desktop',
+  `user_agent` VARCHAR(512) DEFAULT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `last_activity_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `last_rotated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `idle_expires_at` DATETIME NOT NULL,
+  `expires_at` DATETIME NOT NULL,
+  `revoked_at` DATETIME DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_us_selector` (`selector`),
+  KEY `idx_us_user_active` (`user_id`, `revoked_at`, `expires_at`),
+  KEY `idx_us_token_hash` (`token_hash`),
+  CONSTRAINT `fk_us_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 -- ─── FINANCIAL SETTINGS ───
 CREATE TABLE `financial_settings` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -67,6 +92,7 @@ CREATE TABLE `income` (
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_income_user_date` (`user_id`, `income_date`),
+  KEY `idx_income_user_date_created` (`user_id`, `income_date`, `created_at`),
   KEY `idx_income_user_type_date` (`user_id`, `income_type`, `income_date`),
   CONSTRAINT `fk_income_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB;
@@ -100,6 +126,7 @@ CREATE TABLE `expenses` (
   `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_expense_user_date` (`user_id`, `expense_date`),
+  KEY `idx_expense_user_date_created` (`user_id`, `expense_date`, `created_at`),
   KEY `idx_expense_user_cat_date` (`user_id`, `category`, `expense_date`),
   KEY `idx_expense_user_amount` (`user_id`, `amount`),
   KEY `idx_expense_category` (`category`),
@@ -168,6 +195,7 @@ CREATE TABLE `friend_transactions` (
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_ft_user_type_date` (`user_id`, `type`, `transaction_date`),
+  KEY `idx_ft_user_date_created` (`user_id`, `transaction_date`, `created_at`),
   KEY `idx_ft_friend_type` (`friend_id`, `type`),
   CONSTRAINT `fk_ft_friend` FOREIGN KEY (`friend_id`) REFERENCES `friends`(`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_ft_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE

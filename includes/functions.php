@@ -65,6 +65,21 @@ function formatIndianNumber(float $number): string {
 }
 
 /**
+ * Format a numeric value safely for HTML <input type="number"> attributes.
+ * Preserves valid zero values ("0") and decimals without commas or scientific notation.
+ */
+function formatNumericInput($value, int $decimals = 2): string {
+    if ($value === null || $value === '') {
+        return '0';
+    }
+    $formatted = number_format((float)$value, $decimals, '.', '');
+    if ($decimals > 0) {
+        $formatted = rtrim(rtrim($formatted, '0'), '.');
+    }
+    return $formatted === '-0' ? '0' : $formatted;
+}
+
+/**
  * Sanitize string input for storage/HTML.
  */
 function sanitize(string $input): string {
@@ -222,6 +237,23 @@ function timeAgo(string $datetime): string {
     if ($diff->h > 0) return $diff->h . ' hour' . ($diff->h > 1 ? 's' : '') . ' ago';
     if ($diff->i > 0) return $diff->i . ' min' . ($diff->i > 1 ? 's' : '') . ' ago';
     return 'just now';
+}
+
+/**
+ * Format elapsed seconds into human-readable relative age (timezone-independent).
+ */
+function formatSecondsAgo(int $seconds): string {
+    if ($seconds < 60) return 'just now';
+    if ($seconds < 3600) {
+        $m = (int)floor($seconds / 60);
+        return $m . ' min ago';
+    }
+    if ($seconds < 86400) {
+        $h = (int)floor($seconds / 3600);
+        return $h . ' hour' . ($h > 1 ? 's' : '') . ' ago';
+    }
+    $d = (int)floor($seconds / 86400);
+    return $d . ' day' . ($d > 1 ? 's' : '') . ' ago';
 }
 
 /**

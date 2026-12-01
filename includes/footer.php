@@ -10,19 +10,19 @@ $needsCharts = in_array(PAGE_ID, ['dashboard', 'analytics', 'forecast'], true);
 
     <!-- ─── MOBILE BOTTOM NAVIGATION ─── -->
     <nav class="mobile-bottom-nav d-lg-none" aria-label="Quick navigation">
-        <a href="dashboard.php" class="<?= PAGE_ID === 'dashboard' ? 'active' : '' ?>" <?= PAGE_ID === 'dashboard' ? 'aria-current="page"' : '' ?>>
+        <a href="dashboard.php" data-nav-page="dashboard" class="<?= PAGE_ID === 'dashboard' ? 'active' : '' ?>" <?= PAGE_ID === 'dashboard' ? 'aria-current="page"' : '' ?>>
             <i class="fas fa-th-large" aria-hidden="true"></i><span>Home</span>
         </a>
-        <a href="expenses.php" class="<?= PAGE_ID === 'expenses' ? 'active' : '' ?>" <?= PAGE_ID === 'expenses' ? 'aria-current="page"' : '' ?>>
+        <a href="expenses.php" data-nav-page="expenses" class="<?= PAGE_ID === 'expenses' ? 'active' : '' ?>" <?= PAGE_ID === 'expenses' ? 'aria-current="page"' : '' ?>>
             <i class="fas fa-receipt" aria-hidden="true"></i><span>Expenses</span>
         </a>
-        <a href="goals.php" class="<?= PAGE_ID === 'goals' ? 'active' : '' ?>" <?= PAGE_ID === 'goals' ? 'aria-current="page"' : '' ?>>
+        <a href="goals.php" data-nav-page="goals" class="<?= PAGE_ID === 'goals' ? 'active' : '' ?>" <?= PAGE_ID === 'goals' ? 'aria-current="page"' : '' ?>>
             <i class="fas fa-bullseye" aria-hidden="true"></i><span>Goals</span>
         </a>
-        <a href="analytics.php" class="<?= PAGE_ID === 'analytics' ? 'active' : '' ?>" <?= PAGE_ID === 'analytics' ? 'aria-current="page"' : '' ?>>
+        <a href="analytics.php" data-nav-page="analytics" class="<?= PAGE_ID === 'analytics' ? 'active' : '' ?>" <?= PAGE_ID === 'analytics' ? 'aria-current="page"' : '' ?>>
             <i class="fas fa-chart-line" aria-hidden="true"></i><span>Analytics</span>
         </a>
-        <a href="settings.php" class="<?= PAGE_ID === 'settings' ? 'active' : '' ?>" <?= PAGE_ID === 'settings' ? 'aria-current="page"' : '' ?>>
+        <a href="settings.php" data-nav-page="settings" class="<?= PAGE_ID === 'settings' ? 'active' : '' ?>" <?= PAGE_ID === 'settings' ? 'aria-current="page"' : '' ?>>
             <i class="fas fa-cog" aria-hidden="true"></i><span>Settings</span>
         </a>
     </nav>

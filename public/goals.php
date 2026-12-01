@@ -38,7 +38,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $color = preg_match('/^#[a-f0-9]{6}$/i', $_POST['color'] ?? '') ? $_POST['color'] : '#4F46E5';
             $notes = sanitize($_POST['notes'] ?? '');
 
-            if (empty($name) || $targetAmount <= 0) {
+            if (!consumeIdempotencyKey($_POST['idempotency_key'] ?? null)) {
+                $successMsg = 'This goal was already created.';
+            } elseif (empty($name) || $targetAmount <= 0) {
                 $errorMsg = 'Goal name and target amount are required.';
             } else {
                 $stmt = $db->prepare(
@@ -59,7 +61,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $ownStmt = $db->prepare('SELECT id FROM financial_goals WHERE id = ? AND user_id = ? LIMIT 1');
             $ownStmt->execute([$goalId, $userId]);
 
-            if (!$ownStmt->fetch() || $amount <= 0 || !isValidDate($date)) {
+            if (!consumeIdempotencyKey($_POST['idempotency_key'] ?? null)) {
+                $successMsg = 'This contribution was already recorded.';
+            } elseif (!$ownStmt->fetch() || $amount <= 0 || !isValidDate($date)) {
                 $errorMsg = 'Please enter a valid contribution amount and date.';
             } else {
                 $db->beginTransaction();

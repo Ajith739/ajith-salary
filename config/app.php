@@ -45,18 +45,19 @@ if (!function_exists('loadEnvFile')) {
     }
 }
 
+loadEnvFile(ROOT_PATH . '/.env.local');
 loadEnvFile(ROOT_PATH . '/.env');
 
 if (!function_exists('envValue')) {
-    function envValue(string $key, ?string $default = null): ?string {
+    function envValue(string $key, ?string $default = null, bool $allowEmpty = false): ?string {
         $val = getenv($key);
-        if ($val !== false && $val !== '') {
+        if ($val !== false && ($allowEmpty || $val !== '')) {
             return $val;
         }
-        if (isset($_ENV[$key]) && $_ENV[$key] !== '') {
+        if (array_key_exists($key, $_ENV) && ($allowEmpty || $_ENV[$key] !== '')) {
             return (string)$_ENV[$key];
         }
-        if (isset($_SERVER[$key]) && $_SERVER[$key] !== '') {
+        if (array_key_exists($key, $_SERVER) && ($allowEmpty || $_SERVER[$key] !== '')) {
             return (string)$_SERVER[$key];
         }
         return $default;
@@ -74,6 +75,17 @@ define('APP_TIMEZONE', 'Asia/Kolkata');
 // Session settings
 define('SESSION_LIFETIME', 86400); // 24 hours
 define('SESSION_NAME', 'myfinance_session');
+
+// Persistent multi-device authentication settings
+define('AUTH_REMEMBER_DEFAULT', !in_array(strtolower((string)envValue('AUTH_REMEMBER_DEFAULT', 'true')), ['0', 'false', 'no', 'off'], true));
+define('AUTH_REMEMBER_DAYS', max(1, (int)envValue('AUTH_REMEMBER_DAYS', '180')));
+define('AUTH_IDLE_EXPIRY_DAYS', max(1, (int)envValue('AUTH_IDLE_EXPIRY_DAYS', '90')));
+define('AUTH_ABSOLUTE_EXPIRY_DAYS', max(1, (int)envValue('AUTH_ABSOLUTE_EXPIRY_DAYS', '365')));
+define('AUTH_TOKEN_ROTATION_DAYS', max(1, (int)envValue('AUTH_TOKEN_ROTATION_DAYS', '7')));
+define('AUTH_ACTIVITY_THROTTLE_SECONDS', max(60, (int)envValue('AUTH_ACTIVITY_THROTTLE_SECONDS', '900')));
+define('TRUST_PROXY', in_array(strtolower((string)envValue('TRUST_PROXY', '')), ['1', 'true', 'yes', 'on'], true)
+    || getenv('VERCEL') !== false
+    || getenv('VERCEL_ENV') !== false);
 
 // Security Secret Key (must be set via APP_SECRET env var in production)
 $_appSecret = envValue('APP_SECRET');

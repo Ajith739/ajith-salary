@@ -1,0 +1,26 @@
+FROM dunglas/frankenphp:php8.3
+
+WORKDIR /app
+
+RUN install-php-extensions pdo_mysql calendar 2>/dev/null \
+    || docker-php-ext-install pdo_mysql calendar
+
+COPY docker/Caddyfile /etc/caddy/Caddyfile
+
+# Development PHP configuration (live reload, clear logs, no stale opcache)
+RUN { \
+      echo "display_errors = On"; \
+      echo "display_startup_errors = On"; \
+      echo "log_errors = On"; \
+      echo "error_log = /dev/stderr"; \
+      echo "date.timezone = Asia/Kolkata"; \
+      echo "opcache.enable = 0"; \
+    } > /usr/local/etc/php/conf.d/99-myfinance-dev.ini
+
+ENV APP_ENV=local \
+    APP_DEBUG=true \
+    PORT=80
+
+EXPOSE 80
+
+CMD ["frankenphp", "run", "--config", "/etc/caddy/Caddyfile"]

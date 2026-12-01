@@ -7,14 +7,7 @@ require_once __DIR__ . '/../../includes/csrf.php';
 require_once __DIR__ . '/../../includes/functions.php';
 require_once __DIR__ . '/../../includes/finance.php';
 
-sendSecurityHeaders(true);
-startSecureSession();
-
-if (!isLoggedIn()) {
-    jsonResponse(['success' => false, 'message' => 'Unauthorized'], 401);
-}
-
-$userId = getCurrentUserId();
+$userId = requireApiAuth();
 $db = getDB();
 $method = $_SERVER['REQUEST_METHOD'];
 

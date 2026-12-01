@@ -39,7 +39,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $incomeDate = trim($_POST['income_date'] ?? date('Y-m-d'));
             $desc = sanitize($_POST['description'] ?? '');
 
-            if ($amount <= 0 || !isValidDate($incomeDate)) {
+            if (!consumeIdempotencyKey($_POST['idempotency_key'] ?? null)) {
+                $successMsg = 'This income entry was already recorded.';
+            } elseif ($amount <= 0 || !isValidDate($incomeDate)) {
                 $errorMsg = 'Please enter a valid positive amount and date.';
             } else {
                 $stmt = $db->prepare(

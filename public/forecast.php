@@ -179,13 +179,21 @@ include __DIR__ . '/../includes/header.php';
 </div>
 
 <script>
-document.addEventListener('DOMContentLoaded', () => {
-    if (!window.FinanceCharts) return;
-    const forecast = <?= json_encode($forecast) ?>;
-    window.FinanceCharts.observeAndRender('forecastChart', () => {
-        window.FinanceCharts.createForecastChart('forecastChart', forecast);
-    });
-});
+(function() {
+    function initForecastChart() {
+        if (!window.FinanceCharts) return;
+        const forecast = <?= json_encode($forecast) ?>;
+        window.FinanceCharts.observeAndRender('forecastChart', () => {
+            window.FinanceCharts.createForecastChart('forecastChart', forecast);
+        });
+    }
+
+    if (window.onPageReady) {
+        window.onPageReady(initForecastChart);
+    } else {
+        document.addEventListener('DOMContentLoaded', initForecastChart);
+    }
+})();
 </script>
 
 <?php include __DIR__ . '/../includes/footer.php'; ?>

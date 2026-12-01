@@ -1,6 +1,6 @@
 <?php
 /**
- * Login Page
+ * Login Page — Supports persistent multi-device "Keep me signed in on this device"
  */
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/csrf.php';
@@ -15,9 +15,12 @@ if (isLoggedIn()) {
 }
 
 $error = '';
+$info = isset($_GET['logged_out']) ? 'You have been signed out from this device.' : '';
 $email = '';
+$rememberChecked = AUTH_REMEMBER_DEFAULT;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $rememberChecked = isset($_POST['remember_device']);
     if (!validateCSRF()) {
         $error = 'Security token expired. Please try again.';
     } else {
@@ -29,12 +32,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (!isValidEmail($email)) {
             $error = 'Please enter a valid email address.';
         } else {
-            $result = loginUser($email, $password);
-            if ($result['success']) {
-                header('Location: dashboard.php');
-                exit;
+            try {
+                $result = loginUser($email, $password, $rememberChecked);
+                if ($result['success']) {
+                    header('Location: dashboard.php');
+                    exit;
+                }
+                $error = $result['message'];
+            } catch (Throwable $e) {
+                error_log('Login error: ' . $e->getMessage());
+                $error = 'Unable to sign in right now. Please try again shortly.';
             }
-            $error = $result['message'];
         }
     }
 }
@@ -74,6 +82,13 @@ $csrfToken = generateCSRFToken();
                 <p>Sign in to your personal finance workspace</p>
             </div>
 
+            <?php if ($info && !$error): ?>
+            <div class="alert-custom alert-success" role="status">
+                <i class="fas fa-check-circle" aria-hidden="true"></i>
+                <span><?= e($info) ?></span>
+            </div>
+            <?php endif; ?>
+
             <?php if ($error): ?>
             <div class="alert-custom alert-danger" role="alert">
                 <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
@@ -97,16 +112,23 @@ $csrfToken = generateCSRFToken();
 
                 <div class="form-group-custom">
                     <label for="password">Password <span class="required-mark">*</span></label>
-                    <div class="input-icon-wrap">
+                    <div class="input-icon-wrap has-trailing">
                         <i class="fas fa-lock" aria-hidden="true"></i>
                         <input type="password" id="password" name="password"
                                placeholder="Enter your password" required
-                               autocomplete="current-password" style="padding-right: 42px;">
+                               autocomplete="current-password">
                         <button type="button" class="password-toggle" id="togglePwdBtn"
                                 aria-label="Show password" aria-pressed="false" onclick="togglePassword()">
                             <i class="fas fa-eye" aria-hidden="true"></i>
                         </button>
                     </div>
+                </div>
+
+                <div class="form-group-custom">
+                    <label class="checkbox-row" for="rememberDevice">
+                        <input type="checkbox" id="rememberDevice" name="remember_device" value="1" <?= $rememberChecked ? 'checked' : '' ?>>
+                        <span>Keep me signed in on this device</span>
+                    </label>
                 </div>
 
                 <button type="submit" class="btn-primary-custom btn-full">

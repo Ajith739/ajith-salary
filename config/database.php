@@ -23,7 +23,11 @@ if (!defined('DB_USER')) {
     define('DB_USER', (string)envValue('DB_USER', $defaultUser));
 }
 if (!defined('DB_PASS')) {
-    define('DB_PASS', (string)(envValue('DB_PASSWORD') ?? envValue('DB_PASS', '')));
+    $pw = envValue('DB_PASSWORD', null, true);
+    if ($pw === null) {
+        $pw = envValue('DB_PASS', '', true);
+    }
+    define('DB_PASS', (string)$pw);
 }
 if (!defined('DB_CHARSET')) {
     define('DB_CHARSET', 'utf8mb4');
@@ -43,7 +47,7 @@ if (!defined('DB_SSL_VERIFY')) {
 /**
  * Get PDO database connection (singleton per request).
  */
-function getDB(): PDO {
+function getDB(bool $throwOnError = false): PDO {
     static $pdo = null;
 
     if ($pdo !== null) {
@@ -52,6 +56,9 @@ function getDB(): PDO {
 
     if (DB_HOST === '' || DB_NAME === '' || DB_USER === '') {
         error_log('Database configuration incomplete: missing DB_HOST, DB_NAME, or DB_USER.');
+        if ($throwOnError || (defined('DB_THROW_ON_ERROR') && DB_THROW_ON_ERROR)) {
+            throw new RuntimeException('Database configuration is incomplete.');
+        }
         renderDatabaseErrorResponse('Database configuration is incomplete.');
     }
 
@@ -102,6 +109,9 @@ function getDB(): PDO {
         $pdo = new PDO($dsn, DB_USER, DB_PASS, $options);
     } catch (PDOException $e) {
         error_log('Database connection failed [' . DB_HOST . ':' . DB_PORT . ']: ' . $e->getMessage());
+        if ($throwOnError || (defined('DB_THROW_ON_ERROR') && DB_THROW_ON_ERROR)) {
+            throw $e;
+        }
         renderDatabaseErrorResponse(APP_DEBUG ? $e->getMessage() : null);
     }
 
