@@ -2,8 +2,23 @@ FROM dunglas/frankenphp:php8.3
 
 WORKDIR /app
 
-COPY . /app
+# Install required PHP extensions (PDO MySQL + Calendar + OPcache)
+RUN install-php-extensions pdo_mysql calendar opcache 2>/dev/null \
+    || docker-php-ext-install pdo_mysql calendar opcache
 
-RUN docker-php-ext-install pdo_mysql
+# Production PHP & FrankenPHP Caddy configuration
+COPY docker/php.ini /usr/local/etc/php/conf.d/99-myfinance.ini
+COPY docker/Caddyfile /etc/caddy/Caddyfile
 
-CMD ["sh", "-c", "frankenphp php-server --listen :${PORT:-80} --root /app/public"]
+# Copy application source (excluding .env, .git, etc. via .dockerignore)
+COPY config /app/config
+COPY includes /app/includes
+COPY public /app/public
+
+ENV APP_ENV=production \
+    APP_DEBUG=false \
+    PORT=80
+
+EXPOSE 80
+
+CMD ["frankenphp", "run", "--config", "/etc/caddy/Caddyfile"]

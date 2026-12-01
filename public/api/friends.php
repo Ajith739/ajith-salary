@@ -7,6 +7,7 @@ require_once __DIR__ . '/../../includes/csrf.php';
 require_once __DIR__ . '/../../includes/functions.php';
 require_once __DIR__ . '/../../includes/finance.php';
 
+sendSecurityHeaders(true);
 startSecureSession();
 
 if (!isLoggedIn()) {
@@ -18,17 +19,19 @@ $db = getDB();
 $method = $_SERVER['REQUEST_METHOD'];
 
 if ($method === 'GET') {
-    $summary = getFriendMoneySummary($userId);
-    jsonResponse(['success' => true, 'data' => $summary]);
+    jsonResponse(['success' => true, 'data' => getFriendMoneySummary($userId)]);
 
 } elseif ($method === 'POST') {
-    $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+    $raw = file_get_contents('php://input');
+    $input = ($raw ? json_decode($raw, true) : null) ?: $_POST;
+    requireCSRF(is_array($input) ? $input : null);
+
     $action = $input['action'] ?? '';
 
     if ($action === 'add_friend') {
-        $name = sanitize($input['name'] ?? '');
-        $phone = sanitize($input['phone'] ?? '');
-        $notes = sanitize($input['notes'] ?? '');
+        $name = sanitize((string)($input['name'] ?? ''));
+        $phone = sanitize((string)($input['phone'] ?? ''));
+        $notes = sanitize((string)($input['notes'] ?? ''));
 
         if (empty($name)) {
             jsonResponse(['success' => false, 'message' => 'Friend name is required'], 422);
@@ -36,13 +39,14 @@ if ($method === 'GET') {
 
         $stmt = $db->prepare('INSERT INTO friends (user_id, name, phone, notes) VALUES (?, ?, ?, ?)');
         $stmt->execute([$userId, $name, $phone, $notes]);
-        jsonResponse(['success' => true, 'message' => 'Friend added']);
+        invalidateFinanceCache($userId);
+        jsonResponse(['success' => true, 'id' => (int)$db->lastInsertId(), 'message' => 'Friend added'], 201);
 
     } elseif ($action === 'edit_friend') {
         $friendId = (int)($input['friend_id'] ?? 0);
-        $name = sanitize($input['name'] ?? '');
-        $phone = sanitize($input['phone'] ?? '');
-        $notes = sanitize($input['notes'] ?? '');
+        $name = sanitize((string)($input['name'] ?? ''));
+        $phone = sanitize((string)($input['phone'] ?? ''));
+        $notes = sanitize((string)($input['notes'] ?? ''));
 
         if ($friendId <= 0 || empty($name)) {
             jsonResponse(['success' => false, 'message' => 'Friend ID and name are required'], 422);
@@ -50,37 +54,43 @@ if ($method === 'GET') {
 
         $stmt = $db->prepare('UPDATE friends SET name = ?, phone = ?, notes = ? WHERE id = ? AND user_id = ?');
         $stmt->execute([$name, $phone, $notes, $friendId, $userId]);
+        invalidateFinanceCache($userId);
         jsonResponse(['success' => true, 'message' => 'Friend details updated']);
 
     } elseif ($action === 'add_transaction') {
         $friendId = (int)($input['friend_id'] ?? 0);
-        $type = sanitize($input['type'] ?? 'given');
+        $t = (string)($input['type'] ?? 'given');
+        $type = in_array($t, ['given', 'received', 'repaid'], true) ? $t : 'given';
         $amount = (float)($input['amount'] ?? 0);
-        $date = sanitize($input['transaction_date'] ?? date('Y-m-d'));
-        $desc = sanitize($input['description'] ?? '');
+        $date = trim((string)($input['transaction_date'] ?? date('Y-m-d')));
+        $desc = sanitize((string)($input['description'] ?? ''));
 
-        if ($friendId <= 0 || $amount <= 0 || !isValidDate($date)) {
+        $ownStmt = $db->prepare('SELECT id FROM friends WHERE id = ? AND user_id = ? LIMIT 1');
+        $ownStmt->execute([$friendId, $userId]);
+        if (!$ownStmt->fetch() || $amount <= 0 || !isValidDate($date)) {
             jsonResponse(['success' => false, 'message' => 'Invalid transaction data'], 422);
         }
 
         $stmt = $db->prepare(
-            'INSERT INTO friend_transactions (friend_id, user_id, type, amount, transaction_date, description) 
+            'INSERT INTO friend_transactions (friend_id, user_id, type, amount, transaction_date, description)
              VALUES (?, ?, ?, ?, ?, ?)'
         );
         $stmt->execute([$friendId, $userId, $type, $amount, $date, $desc]);
+        $txId = (int)$db->lastInsertId();
 
         $m = (int)date('n', strtotime($date));
         $y = (int)date('Y', strtotime($date));
         generateMonthlyFinancialRecord($userId, $y, $m);
 
-        jsonResponse(['success' => true, 'message' => 'Transaction recorded']);
+        jsonResponse(['success' => true, 'id' => $txId, 'message' => 'Transaction recorded'], 201);
 
     } elseif ($action === 'edit_transaction') {
         $txId = (int)($input['transaction_id'] ?? 0);
-        $type = sanitize($input['type'] ?? 'given');
+        $t = (string)($input['type'] ?? 'given');
+        $type = in_array($t, ['given', 'received', 'repaid'], true) ? $t : 'given';
         $amount = (float)($input['amount'] ?? 0);
-        $date = sanitize($input['transaction_date'] ?? date('Y-m-d'));
-        $desc = sanitize($input['description'] ?? '');
+        $date = trim((string)($input['transaction_date'] ?? date('Y-m-d')));
+        $desc = sanitize((string)($input['description'] ?? ''));
 
         if ($txId <= 0 || $amount <= 0 || !isValidDate($date)) {
             jsonResponse(['success' => false, 'message' => 'Invalid transaction data'], 422);
@@ -105,7 +115,9 @@ if ($method === 'GET') {
 
         $newM = (int)date('n', strtotime($date));
         $newY = (int)date('Y', strtotime($date));
-        generateMonthlyFinancialRecord($userId, $newY, $newM);
+        if ($newY !== $oldY || $newM !== $oldM) {
+            generateMonthlyFinancialRecord($userId, $newY, $newM);
+        }
 
         jsonResponse(['success' => true, 'message' => 'Transaction updated']);
 
@@ -115,13 +127,16 @@ if ($method === 'GET') {
         $stmt->execute([$txId, $userId]);
         $oldTx = $stmt->fetch();
 
-        if ($oldTx) {
-            $stmt = $db->prepare('DELETE FROM friend_transactions WHERE id = ? AND user_id = ?');
-            $stmt->execute([$txId, $userId]);
-            $m = (int)date('n', strtotime($oldTx['transaction_date']));
-            $y = (int)date('Y', strtotime($oldTx['transaction_date']));
-            generateMonthlyFinancialRecord($userId, $y, $m);
+        if (!$oldTx) {
+            jsonResponse(['success' => false, 'message' => 'Transaction not found'], 404);
         }
+
+        $stmt = $db->prepare('DELETE FROM friend_transactions WHERE id = ? AND user_id = ?');
+        $stmt->execute([$txId, $userId]);
+        $m = (int)date('n', strtotime($oldTx['transaction_date']));
+        $y = (int)date('Y', strtotime($oldTx['transaction_date']));
+        generateMonthlyFinancialRecord($userId, $y, $m);
+
         jsonResponse(['success' => true, 'message' => 'Transaction deleted']);
 
     } elseif ($action === 'delete_friend') {
@@ -130,7 +145,9 @@ if ($method === 'GET') {
         $stmt->execute([$friendId, $userId]);
         generateMonthlyFinancialRecord($userId, (int)date('Y'), (int)date('n'));
         jsonResponse(['success' => true, 'message' => 'Friend removed']);
-    } else {
-        jsonResponse(['success' => false, 'message' => 'Unknown action'], 400);
     }
+
+    jsonResponse(['success' => false, 'message' => 'Unknown action'], 400);
 }
+
+jsonResponse(['success' => false, 'message' => 'Method not allowed'], 405);

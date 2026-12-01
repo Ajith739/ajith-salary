@@ -1,27 +1,36 @@
 <?php
+/**
+ * Registration Page
+ */
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/csrf.php';
 require_once __DIR__ . '/../includes/functions.php';
 
+sendSecurityHeaders(true);
 startSecureSession();
 
-if (isLoggedIn()) { header('Location: dashboard.php'); exit; }
+if (isLoggedIn()) {
+    header('Location: dashboard.php');
+    exit;
+}
 
 $error = '';
-$success = '';
+$name = '';
+$email = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!validateCSRF()) { $error = 'Security token expired.'; }
-    else {
+    if (!validateCSRF()) {
+        $error = 'Security token expired. Please try again.';
+    } else {
         $name = sanitize($_POST['name'] ?? '');
         $email = trim($_POST['email'] ?? '');
         $password = $_POST['password'] ?? '';
         $confirm = $_POST['confirm_password'] ?? '';
-        
+
         if (empty($name) || empty($email) || empty($password)) {
             $error = 'All fields are required.';
         } elseif (!isValidEmail($email)) {
-            $error = 'Invalid email address.';
+            $error = 'Please enter a valid email address.';
         } elseif (strlen($password) < 6) {
             $error = 'Password must be at least 6 characters.';
         } elseif ($password !== $confirm) {
@@ -29,13 +38,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $result = registerUser($name, $email, $password);
             if ($result['success']) {
-                // Auto login
                 loginUser($email, $password);
                 header('Location: dashboard.php');
                 exit;
-            } else {
-                $error = $result['message'];
             }
+            $error = $result['message'];
         }
     }
 }
@@ -43,80 +50,110 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $csrfToken = generateCSRFToken();
 ?>
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Register — <?= APP_NAME ?></title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script>
+        (function() {
+            try {
+                var saved = localStorage.getItem('myfinance_theme');
+                if (saved === 'dark' || saved === 'light') {
+                    document.documentElement.setAttribute('data-theme', saved);
+                }
+            } catch (e) {}
+        })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
-    <link href="assets/css/style.css" rel="stylesheet">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="<?= e(assetUrl('assets/css/style.css')) ?>" rel="stylesheet">
 </head>
-<body class="auth-page theme-dark">
-    <canvas id="three-bg" class="three-background"></canvas>
-    
-    <div class="auth-container">
-        <div class="auth-card" id="authCard">
+<body class="auth-page">
+    <main class="auth-container">
+        <div class="auth-card">
             <div class="auth-header">
-                <div class="auth-logo"><i class="fas fa-chart-pie"></i></div>
+                <div class="auth-logo" aria-hidden="true"><i class="fas fa-chart-pie"></i></div>
                 <h1>Create Account</h1>
-                <p>Start tracking your finances today</p>
+                <p>Start managing your personal finances</p>
             </div>
-            
+
             <?php if ($error): ?>
-            <div class="alert-custom alert-danger"><i class="fas fa-exclamation-circle"></i> <?= e($error) ?></div>
+            <div class="alert-custom alert-danger" role="alert">
+                <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
+                <span><?= e($error) ?></span>
+            </div>
             <?php endif; ?>
-            
-            <form method="POST" class="auth-form">
+
+            <form method="POST" action="">
                 <input type="hidden" name="csrf_token" value="<?= e($csrfToken) ?>">
-                
+
                 <div class="form-group-custom">
-                    <label for="name">Full Name</label>
+                    <label for="name">Full Name <span class="required-mark">*</span></label>
                     <div class="input-icon-wrap">
-                        <i class="fas fa-user"></i>
-                        <input type="text" id="name" name="name" placeholder="Your full name" required>
+                        <i class="fas fa-user" aria-hidden="true"></i>
+                        <input type="text" id="name" name="name" value="<?= e($name) ?>" placeholder="Your full name" required autocomplete="name">
                     </div>
                 </div>
-                
+
                 <div class="form-group-custom">
-                    <label for="email">Email Address</label>
+                    <label for="email">Email Address <span class="required-mark">*</span></label>
                     <div class="input-icon-wrap">
-                        <i class="fas fa-envelope"></i>
-                        <input type="email" id="email" name="email" placeholder="your@email.com" required>
+                        <i class="fas fa-envelope" aria-hidden="true"></i>
+                        <input type="email" id="email" name="email" value="<?= e($email) ?>" placeholder="you@example.com" required autocomplete="email">
                     </div>
                 </div>
-                
+
                 <div class="form-group-custom">
-                    <label for="password">Password</label>
+                    <label for="password">Password <span class="required-mark">*</span></label>
                     <div class="input-icon-wrap">
-                        <i class="fas fa-lock"></i>
-                        <input type="password" id="password" name="password" placeholder="Min. 6 characters" required minlength="6">
+                        <i class="fas fa-lock" aria-hidden="true"></i>
+                        <input type="password" id="password" name="password" placeholder="Min. 6 characters" required minlength="6" autocomplete="new-password" style="padding-right: 42px;">
+                        <button type="button" class="password-toggle" id="togglePwdBtn"
+                                aria-label="Show password" aria-pressed="false" onclick="toggleRegPassword()">
+                            <i class="fas fa-eye" aria-hidden="true"></i>
+                        </button>
                     </div>
                 </div>
-                
+
                 <div class="form-group-custom">
-                    <label for="confirm_password">Confirm Password</label>
+                    <label for="confirm_password">Confirm Password <span class="required-mark">*</span></label>
                     <div class="input-icon-wrap">
-                        <i class="fas fa-lock"></i>
-                        <input type="password" id="confirm_password" name="confirm_password" placeholder="Repeat password" required>
+                        <i class="fas fa-lock" aria-hidden="true"></i>
+                        <input type="password" id="confirm_password" name="confirm_password" placeholder="Repeat password" required minlength="6" autocomplete="new-password">
                     </div>
                 </div>
-                
+
                 <button type="submit" class="btn-primary-custom btn-full">
-                    <i class="fas fa-user-plus"></i> Create Account
+                    <i class="fas fa-user-plus" aria-hidden="true"></i> Create Account
                 </button>
             </form>
-            
+
             <div class="auth-footer">
                 <p>Already have an account? <a href="login.php">Sign In</a></p>
             </div>
         </div>
-    </div>
-    
-    <script src="assets/js/three-bg.js"></script>
-    <script>gsap.from('#authCard', {y: 60, opacity: 0, duration: 1, ease: 'power3.out'});</script>
+    </main>
+
+    <script>
+        function toggleRegPassword() {
+            const p = document.getElementById('password');
+            const btn = document.getElementById('togglePwdBtn');
+            const icon = btn.querySelector('i');
+            if (p.type === 'password') {
+                p.type = 'text';
+                icon.classList.replace('fa-eye', 'fa-eye-slash');
+                btn.setAttribute('aria-label', 'Hide password');
+                btn.setAttribute('aria-pressed', 'true');
+            } else {
+                p.type = 'password';
+                icon.classList.replace('fa-eye-slash', 'fa-eye');
+                btn.setAttribute('aria-label', 'Show password');
+                btn.setAttribute('aria-pressed', 'false');
+            }
+        }
+    </script>
 </body>
 </html>

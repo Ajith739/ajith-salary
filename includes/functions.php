@@ -4,7 +4,7 @@
  */
 
 /**
- * Polyfill for cal_days_in_month when ext-calendar is not available (e.g. on serverless environments)
+ * Polyfill for cal_days_in_month when ext-calendar is not available.
  */
 if (!function_exists('cal_days_in_month')) {
     if (!defined('CAL_GREGORIAN')) {
@@ -16,41 +16,47 @@ if (!function_exists('cal_days_in_month')) {
 }
 
 /**
- * Format amount in Indian Rupee notation: ₹1,23,456.00
+ * Format amount in Indian Rupee notation: ₹1,23,456 or ₹1,23,456.00
  */
 function formatINR(float $amount, bool $showPaisa = false): string {
     $negative = $amount < 0;
     $amount = abs($amount);
-    
-    $decimal = '';
+
     if ($showPaisa) {
-        $decimal = '.' . str_pad((int)(($amount - floor($amount)) * 100), 2, '0', STR_PAD_LEFT);
+        $totalPaise = (int)round($amount * 100);
+        $whole = (int)floor($totalPaise / 100);
+        $paise = $totalPaise % 100;
+        $decimal = '.' . str_pad((string)$paise, 2, '0', STR_PAD_LEFT);
+    } else {
+        $whole = (int)floor($amount + 1e-9);
+        $decimal = '';
     }
-    
-    $amount = (int)floor($amount);
-    $last3 = substr((string)$amount, -3);
-    $rest = substr((string)$amount, 0, -3);
-    
+
+    $wholeStr = (string)$whole;
+    $last3 = substr($wholeStr, -3);
+    $rest = substr($wholeStr, 0, -3);
+
     if ($rest !== '' && $rest !== false) {
         $rest = preg_replace('/(\d)(?=(\d{2})+$)/', '$1,', $rest);
         $formatted = $rest . ',' . $last3;
     } else {
         $formatted = $last3;
     }
-    
+
     return ($negative ? '-' : '') . '₹' . $formatted . $decimal;
 }
 
 /**
- * Format number in Indian notation without currency symbol
+ * Format number in Indian notation without currency symbol.
  */
 function formatIndianNumber(float $number): string {
     $negative = $number < 0;
-    $number = abs((int)floor($number));
-    
-    $last3 = substr((string)$number, -3);
-    $rest = substr((string)$number, 0, -3);
-    
+    $whole = (int)floor(abs($number) + 1e-9);
+
+    $wholeStr = (string)$whole;
+    $last3 = substr($wholeStr, -3);
+    $rest = substr($wholeStr, 0, -3);
+
     if ($rest !== '' && $rest !== false) {
         $rest = preg_replace('/(\d)(?=(\d{2})+$)/', '$1,', $rest);
         return ($negative ? '-' : '') . $rest . ',' . $last3;
@@ -59,35 +65,46 @@ function formatIndianNumber(float $number): string {
 }
 
 /**
- * Sanitize string input
+ * Sanitize string input for storage/HTML.
  */
 function sanitize(string $input): string {
     return htmlspecialchars(trim($input), ENT_QUOTES, 'UTF-8');
 }
 
 /**
- * Escape output for HTML
+ * Escape output for HTML.
  */
 function e(?string $value): string {
     return htmlspecialchars($value ?? '', ENT_QUOTES, 'UTF-8');
 }
 
 /**
- * Validate email
+ * Neutralize potential spreadsheet formula injection in CSV exports.
+ */
+function sanitizeCsvCell(?string $value): string {
+    $str = (string)($value ?? '');
+    if ($str !== '' && preg_match('/^[=+\-@\t\r]/', $str)) {
+        return "'" . $str;
+    }
+    return $str;
+}
+
+/**
+ * Validate email.
  */
 function isValidEmail(string $email): bool {
     return filter_var($email, FILTER_VALIDATE_EMAIL) !== false;
 }
 
 /**
- * Validate positive decimal
+ * Validate non-negative numeric amount.
  */
 function isValidAmount($amount): bool {
     return is_numeric($amount) && (float)$amount >= 0;
 }
 
 /**
- * Validate date string (Y-m-d)
+ * Validate date string (Y-m-d).
  */
 function isValidDate(string $date): bool {
     $d = DateTime::createFromFormat('Y-m-d', $date);
@@ -95,60 +112,110 @@ function isValidDate(string $date): bool {
 }
 
 /**
- * Get month name from number
+ * Get index-friendly half-open date range [start, end) for a month.
+ * Handles December-to-January transitions and leap years safely.
+ */
+function getMonthDateRange(int $year, int $month): array {
+    $start = sprintf('%04d-%02d-01', $year, $month);
+    $dt = new DateTimeImmutable($start, new DateTimeZone(APP_TIMEZONE));
+    $endDt = $dt->modify('+1 month');
+    return [
+        'start' => $dt->format('Y-m-d'),
+        'end'   => $endDt->format('Y-m-d'),
+        'last_day' => $dt->format('Y-m-t')
+    ];
+}
+
+/**
+ * Get index-friendly half-open date range [start, end) for a full year.
+ */
+function getYearDateRange(int $year): array {
+    return [
+        'start' => sprintf('%04d-01-01', $year),
+        'end'   => sprintf('%04d-01-01', $year + 1)
+    ];
+}
+
+/**
+ * Get month name from number.
  */
 function getMonthName(int $month): string {
     return date('F', mktime(0, 0, 0, $month, 1));
 }
 
 /**
- * Get short month name
+ * Get short month name.
  */
 function getShortMonthName(int $month): string {
     return date('M', mktime(0, 0, 0, $month, 1));
 }
 
 /**
- * Get user's financial settings
+ * Request-scoped cache for user settings.
  */
-function getUserSettings(int $userId): array {
-    $db = getDB();
-    $stmt = $db->prepare('SELECT * FROM financial_settings WHERE user_id = ?');
-    $stmt->execute([$userId]);
-    $settings = $stmt->fetch();
-    
-    if (!$settings) {
-        // Create default settings
-        $stmt = $db->prepare(
-            'INSERT INTO financial_settings (user_id) VALUES (?)'
-        );
-        $stmt->execute([$userId]);
-        $stmt = $db->prepare('SELECT * FROM financial_settings WHERE user_id = ?');
-        $stmt->execute([$userId]);
-        $settings = $stmt->fetch();
-    }
-    
-    return $settings;
+$GLOBALS['__user_settings_cache'] = [];
+
+function invalidateUserSettingsCache(int $userId): void {
+    unset($GLOBALS['__user_settings_cache'][$userId]);
 }
 
 /**
- * Send JSON response
+ * Get user's financial settings (cached per request).
+ */
+function getUserSettings(int $userId): array {
+    if (isset($GLOBALS['__user_settings_cache'][$userId])) {
+        return $GLOBALS['__user_settings_cache'][$userId];
+    }
+
+    $db = getDB();
+    $stmt = $db->prepare('SELECT * FROM financial_settings WHERE user_id = ? LIMIT 1');
+    $stmt->execute([$userId]);
+    $settings = $stmt->fetch();
+
+    if (!$settings) {
+        $stmt = $db->prepare('INSERT INTO financial_settings (user_id) VALUES (?)');
+        $stmt->execute([$userId]);
+        $stmt = $db->prepare('SELECT * FROM financial_settings WHERE user_id = ? LIMIT 1');
+        $stmt->execute([$userId]);
+        $settings = $stmt->fetch();
+    }
+
+    $GLOBALS['__user_settings_cache'][$userId] = $settings ?: [];
+    return $GLOBALS['__user_settings_cache'][$userId];
+}
+
+/**
+ * Versioned asset URL using file modification time for cache busting.
+ */
+function assetUrl(string $relativePath): string {
+    $clean = ltrim($relativePath, '/');
+    $full = PUBLIC_PATH . '/' . $clean;
+    $ver = is_file($full) ? (string)filemtime($full) : APP_VERSION;
+    return $clean . '?v=' . $ver;
+}
+
+/**
+ * Send JSON response.
  */
 function jsonResponse(array $data, int $statusCode = 200): void {
-    http_response_code($statusCode);
-    header('Content-Type: application/json; charset=utf-8');
+    if (!headers_sent()) {
+        http_response_code($statusCode);
+        header('Content-Type: application/json; charset=utf-8');
+        header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: no-store, no-cache, must-revalidate, private');
+    }
     echo json_encode($data, JSON_UNESCAPED_UNICODE);
     exit;
 }
 
 /**
- * Get relative time string
+ * Get relative time string.
  */
 function timeAgo(string $datetime): string {
     $now = new DateTime();
     $past = new DateTime($datetime);
     $diff = $now->diff($past);
-    
+
     if ($diff->y > 0) return $diff->y . ' year' . ($diff->y > 1 ? 's' : '') . ' ago';
     if ($diff->m > 0) return $diff->m . ' month' . ($diff->m > 1 ? 's' : '') . ' ago';
     if ($diff->d > 0) return $diff->d . ' day' . ($diff->d > 1 ? 's' : '') . ' ago';
@@ -158,7 +225,7 @@ function timeAgo(string $datetime): string {
 }
 
 /**
- * Calculate percentage safely
+ * Calculate percentage safely.
  */
 function calcPercentage(float $part, float $total): float {
     if ($total == 0) return 0;
@@ -166,7 +233,7 @@ function calcPercentage(float $part, float $total): float {
 }
 
 /**
- * Get current financial year
+ * Get current financial year.
  */
 function getCurrentFinancialYear(): string {
     $month = (int)date('n');

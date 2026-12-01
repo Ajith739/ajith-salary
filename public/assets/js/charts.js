@@ -1,12 +1,14 @@
 /**
- * Charts Engine — Chart.js Helper Functions & Configurations
- * Supports Indian Rupee notation, glowing gradients, and dynamic themes
+ * Charts Engine — Chart.js Helpers
+ * Restrained fintech palette, INR notation, instance lifecycle management,
+ * empty-state handling, lazy rendering, and live theme synchronization.
  */
-
 window.FinanceCharts = (function() {
     'use strict';
 
-    // Format currency for Chart.js tooltips
+    const instances = new Map();
+    const renderers = [];
+
     function formatINR(val) {
         if (typeof val !== 'number') val = parseFloat(val) || 0;
         const neg = val < 0;
@@ -18,184 +20,262 @@ window.FinanceCharts = (function() {
         return (neg ? '-' : '') + '₹' + formatted;
     }
 
-    // Chart.js Theme Colors
-    const isDark = () => document.documentElement.getAttribute('data-theme') !== 'light';
-
-    function getGridColor() {
-        return isDark() ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.06)';
+    function formatCompactINR(val) {
+        const abs = Math.abs(val);
+        const sign = val < 0 ? '-' : '';
+        if (abs >= 100000) return sign + '₹' + (abs / 100000).toFixed(1) + 'L';
+        if (abs >= 1000) return sign + '₹' + (abs / 1000).toFixed(0) + 'k';
+        return sign + '₹' + Math.round(abs);
     }
 
-    function getTextColor() {
-        return isDark() ? '#9ca3af' : '#475569';
+    const isDark = () => document.documentElement.getAttribute('data-theme') === 'dark';
+
+    function getThemeColors() {
+        const dark = isDark();
+        return {
+            grid: dark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(15, 23, 42, 0.07)',
+            text: dark ? '#94A3B8' : '#64748B',
+            surface: dark ? '#111827' : '#FFFFFF',
+            tooltipBg: dark ? '#1E293B' : '#0F172A',
+            tooltipBorder: dark ? '#334155' : '#1E293B',
+            primary: dark ? '#818CF8' : '#4F46E5',
+            success: dark ? '#10B981' : '#059669',
+            danger: dark ? '#EF4444' : '#DC2626',
+            warning: dark ? '#F59E0B' : '#D97706',
+            info: dark ? '#38BDF8' : '#0284C7'
+        };
     }
 
-    // Cash Flow Chart (Income, Expenses, Savings)
+    function destroyChart(canvasId) {
+        const existing = instances.get(canvasId);
+        if (existing) {
+            existing.destroy();
+            instances.delete(canvasId);
+        }
+    }
+
+    function showEmptyChartState(canvas, message) {
+        const parent = canvas.parentElement;
+        if (!parent) return;
+        canvas.style.display = 'none';
+        let empty = parent.querySelector('.chart-empty-state');
+        if (!empty) {
+            empty = document.createElement('div');
+            empty.className = 'empty-state chart-empty-state';
+            empty.style.height = '100%';
+            empty.style.display = 'flex';
+            empty.style.flexDirection = 'column';
+            empty.style.alignItems = 'center';
+            empty.style.justifyContent = 'center';
+            empty.innerHTML = '<i class="fas fa-chart-bar" aria-hidden="true"></i><p></p>';
+            parent.appendChild(empty);
+        }
+        empty.querySelector('p').textContent = message;
+    }
+
+    function clearEmptyChartState(canvas) {
+        canvas.style.display = '';
+        const empty = canvas.parentElement?.querySelector('.chart-empty-state');
+        if (empty) empty.remove();
+    }
+
+    function registerRenderer(fn) {
+        renderers.push(fn);
+    }
+
+    function observeAndRender(canvasId, renderFn) {
+        const canvas = document.getElementById(canvasId);
+        if (!canvas) return;
+        registerRenderer(renderFn);
+
+        if ('IntersectionObserver' in window) {
+            const observer = new IntersectionObserver((entries, obs) => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting) {
+                        obs.unobserve(entry.target);
+                        renderFn();
+                    }
+                });
+            }, { rootMargin: '120px' });
+            observer.observe(canvas);
+        } else {
+            renderFn();
+        }
+    }
+
+    window.addEventListener('myfinance:themechange', () => {
+        renderers.forEach(fn => {
+            try { fn(); } catch (e) {}
+        });
+    });
+
     function createCashFlowChart(canvasId, chartData) {
         const canvas = document.getElementById(canvasId);
-        if (!canvas || !chartData || !chartData.length) return null;
+        if (!canvas) return null;
+        destroyChart(canvasId);
 
+        if (!chartData || !chartData.length) {
+            showEmptyChartState(canvas, 'No cash flow data available for this period.');
+            return null;
+        }
+        clearEmptyChartState(canvas);
+
+        const c = getThemeColors();
         const ctx = canvas.getContext('2d');
-        const labels = chartData.map(d => d.label);
-        const incomeData = chartData.map(d => d.income);
-        const expenseData = chartData.map(d => d.expenses);
-        const savingsData = chartData.map(d => d.savings);
-
-        // Gradients
-        const incomeGrad = ctx.createLinearGradient(0, 0, 0, 280);
-        incomeGrad.addColorStop(0, 'rgba(16, 185, 129, 0.35)');
-        incomeGrad.addColorStop(1, 'rgba(16, 185, 129, 0.0)');
-
-        const expenseGrad = ctx.createLinearGradient(0, 0, 0, 280);
-        expenseGrad.addColorStop(0, 'rgba(244, 63, 94, 0.35)');
-        expenseGrad.addColorStop(1, 'rgba(244, 63, 94, 0.0)');
-
-        return new Chart(ctx, {
+        const chart = new Chart(ctx, {
             type: 'line',
             data: {
-                labels: labels,
+                labels: chartData.map(d => d.label),
                 datasets: [
                     {
                         label: 'Income',
-                        data: incomeData,
-                        borderColor: '#10b981',
-                        backgroundColor: incomeGrad,
+                        data: chartData.map(d => d.income),
+                        borderColor: c.success,
+                        backgroundColor: 'rgba(5, 150, 105, 0.08)',
                         fill: true,
-                        tension: 0.35,
-                        borderWidth: 2.5,
-                        pointBackgroundColor: '#10b981',
-                        pointRadius: 4,
-                        pointHoverRadius: 6
+                        tension: 0.3,
+                        borderWidth: 2,
+                        pointBackgroundColor: c.success,
+                        pointRadius: 3,
+                        pointHoverRadius: 5
                     },
                     {
                         label: 'Expenses',
-                        data: expenseData,
-                        borderColor: '#f43f5e',
-                        backgroundColor: expenseGrad,
+                        data: chartData.map(d => d.expenses),
+                        borderColor: c.danger,
+                        backgroundColor: 'rgba(220, 38, 38, 0.08)',
                         fill: true,
-                        tension: 0.35,
-                        borderWidth: 2.5,
-                        pointBackgroundColor: '#f43f5e',
-                        pointRadius: 4,
-                        pointHoverRadius: 6
+                        tension: 0.3,
+                        borderWidth: 2,
+                        pointBackgroundColor: c.danger,
+                        pointRadius: 3,
+                        pointHoverRadius: 5
                     },
                     {
                         label: 'Savings',
-                        data: savingsData,
-                        borderColor: '#6366f1',
+                        data: chartData.map(d => d.savings),
+                        borderColor: c.primary,
                         backgroundColor: 'transparent',
                         borderDash: [5, 5],
-                        tension: 0.35,
+                        tension: 0.3,
                         borderWidth: 2,
-                        pointBackgroundColor: '#6366f1',
-                        pointRadius: 3
+                        pointBackgroundColor: c.primary,
+                        pointRadius: 2.5,
+                        pointHoverRadius: 5
                     }
                 ]
             },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-                interaction: {
-                    intersect: false,
-                    mode: 'index'
-                },
+                animation: { duration: 250 },
+                interaction: { intersect: false, mode: 'index' },
                 plugins: {
                     legend: {
                         position: 'top',
+                        align: 'end',
                         labels: {
-                            color: getTextColor(),
-                            font: { family: 'Inter', size: 12, weight: 600 },
+                            color: c.text,
+                            font: { family: 'Inter', size: 12, weight: 500 },
                             usePointStyle: true,
                             pointStyle: 'circle',
-                            padding: 15
+                            boxWidth: 8,
+                            padding: 16
                         }
                     },
                     tooltip: {
-                        backgroundColor: 'rgba(17, 24, 39, 0.92)',
-                        titleColor: '#f3f4f6',
-                        bodyColor: '#e5e7eb',
-                        borderColor: 'rgba(255, 255, 255, 0.1)',
+                        backgroundColor: c.tooltipBg,
+                        titleColor: '#F1F5F9',
+                        bodyColor: '#E2E8F0',
+                        borderColor: c.tooltipBorder,
                         borderWidth: 1,
-                        padding: 12,
-                        cornerRadius: 10,
+                        padding: 10,
+                        cornerRadius: 8,
                         callbacks: {
-                            label: function(context) {
-                                return context.dataset.label + ': ' + formatINR(context.raw);
-                            }
+                            label: (context) => ' ' + context.dataset.label + ': ' + formatINR(context.raw)
                         }
                     }
                 },
                 scales: {
                     x: {
-                        grid: { color: getGridColor() },
-                        ticks: { color: getTextColor(), font: { family: 'Inter', size: 11 } }
+                        grid: { display: false },
+                        ticks: { color: c.text, font: { family: 'Inter', size: 11 } }
                     },
                     y: {
-                        grid: { color: getGridColor() },
+                        grid: { color: c.grid },
+                        border: { display: false },
                         ticks: {
-                            color: getTextColor(),
+                            color: c.text,
                             font: { family: 'Inter', size: 11 },
-                            callback: function(val) {
-                                if (val >= 1000) return '₹' + (val / 1000).toFixed(0) + 'k';
-                                return '₹' + val;
-                            }
+                            callback: (val) => formatCompactINR(val)
                         }
                     }
                 }
             }
         });
+
+        instances.set(canvasId, chart);
+        return chart;
     }
 
-    // Expense Categories Donut Chart
     function createExpenseDonutChart(canvasId, categories) {
         const canvas = document.getElementById(canvasId);
-        if (!canvas || !categories || !categories.length) return null;
+        if (!canvas) return null;
+        destroyChart(canvasId);
 
+        const valid = (categories || []).filter(cat => (parseFloat(cat.total) || 0) > 0);
+        if (!valid.length) {
+            showEmptyChartState(canvas, 'No expenses recorded for this period.');
+            return null;
+        }
+        clearEmptyChartState(canvas);
+
+        const c = getThemeColors();
         const ctx = canvas.getContext('2d');
-        const labels = categories.map(c => c.category || c.name);
-        const data = categories.map(c => parseFloat(c.total) || 0);
-
-        const defaultPalette = [
-            '#f59e0b', '#3b82f6', '#ec4899', '#8b5cf6', '#ef4444', 
-            '#14b8a6', '#f43f5e', '#6366f1', '#0ea5e9', '#10b981', '#a855f7'
+        const palette = [
+            '#4F46E5', '#0284C7', '#059669', '#D97706', '#DC2626',
+            '#7C3AED', '#0D9488', '#DB2777', '#2563EB', '#64748B'
         ];
 
-        return new Chart(ctx, {
+        const chart = new Chart(ctx, {
             type: 'doughnut',
             data: {
-                labels: labels,
+                labels: valid.map(cat => cat.category || cat.name),
                 datasets: [{
-                    data: data,
-                    backgroundColor: defaultPalette.slice(0, labels.length),
+                    data: valid.map(cat => parseFloat(cat.total) || 0),
+                    backgroundColor: valid.map((_, idx) => palette[idx % palette.length]),
                     borderWidth: 2,
-                    borderColor: isDark() ? '#111827' : '#ffffff',
-                    hoverOffset: 6
+                    borderColor: c.surface,
+                    hoverOffset: 4
                 }]
             },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-                cutout: '70%',
+                animation: { duration: 250 },
+                cutout: '68%',
                 plugins: {
                     legend: {
-                        position: 'right',
+                        position: window.innerWidth < 540 ? 'bottom' : 'right',
                         labels: {
-                            color: getTextColor(),
-                            font: { family: 'Inter', size: 11, weight: 500 },
+                            color: c.text,
+                            font: { family: 'Inter', size: 11.5, weight: 500 },
                             usePointStyle: true,
                             pointStyle: 'circle',
-                            padding: 10
+                            boxWidth: 8,
+                            padding: 12
                         }
                     },
                     tooltip: {
-                        backgroundColor: 'rgba(17, 24, 39, 0.92)',
-                        titleColor: '#f3f4f6',
-                        bodyColor: '#e5e7eb',
-                        borderColor: 'rgba(255, 255, 255, 0.1)',
+                        backgroundColor: c.tooltipBg,
+                        titleColor: '#F1F5F9',
+                        bodyColor: '#E2E8F0',
+                        borderColor: c.tooltipBorder,
                         borderWidth: 1,
-                        padding: 12,
-                        cornerRadius: 10,
+                        padding: 10,
+                        cornerRadius: 8,
                         callbacks: {
-                            label: function(context) {
+                            label: (context) => {
                                 const total = context.dataset.data.reduce((a, b) => a + b, 0);
                                 const val = context.raw;
                                 const pct = total > 0 ? ((val / total) * 100).toFixed(1) : 0;
@@ -206,52 +286,51 @@ window.FinanceCharts = (function() {
                 }
             }
         });
+
+        instances.set(canvasId, chart);
+        return chart;
     }
 
-    // Cumulative Savings Chart (Month-over-Month Wealth Accumulation)
     function createCumulativeSavingsChart(canvasId, cumulativeData) {
         const canvas = document.getElementById(canvasId);
-        if (!canvas || !cumulativeData || !cumulativeData.length) return null;
+        if (!canvas) return null;
+        destroyChart(canvasId);
 
+        if (!cumulativeData || !cumulativeData.length) {
+            showEmptyChartState(canvas, 'No savings history available yet.');
+            return null;
+        }
+        clearEmptyChartState(canvas);
+
+        const c = getThemeColors();
         const ctx = canvas.getContext('2d');
-        const labels = cumulativeData.map(d => d.label);
-        const monthlySavings = cumulativeData.map(d => parseFloat(d.monthly_savings) || 0);
-        const cumulativeSavings = cumulativeData.map(d => parseFloat(d.cumulative_savings) || 0);
 
-        // Gradient for cumulative area fill
-        const cumGrad = ctx.createLinearGradient(0, 0, 0, 320);
-        cumGrad.addColorStop(0, 'rgba(16, 185, 129, 0.45)');
-        cumGrad.addColorStop(0.7, 'rgba(16, 185, 129, 0.12)');
-        cumGrad.addColorStop(1, 'rgba(16, 185, 129, 0.0)');
-
-        return new Chart(ctx, {
+        const chart = new Chart(ctx, {
             data: {
-                labels: labels,
+                labels: cumulativeData.map(d => d.label),
                 datasets: [
                     {
                         type: 'line',
-                        label: 'Accumulated Savings (Cumulative)',
-                        data: cumulativeSavings,
-                        borderColor: '#10b981',
-                        backgroundColor: cumGrad,
+                        label: 'Cumulative Savings',
+                        data: cumulativeData.map(d => parseFloat(d.cumulative_savings) || 0),
+                        borderColor: c.success,
+                        backgroundColor: 'rgba(5, 150, 105, 0.10)',
                         fill: true,
-                        tension: 0.35,
-                        borderWidth: 3,
-                        pointBackgroundColor: '#10b981',
-                        pointBorderColor: isDark() ? '#111827' : '#ffffff',
-                        pointBorderWidth: 2,
-                        pointRadius: 5,
-                        pointHoverRadius: 7,
+                        tension: 0.3,
+                        borderWidth: 2.5,
+                        pointBackgroundColor: c.success,
+                        pointRadius: 3.5,
+                        pointHoverRadius: 5.5,
                         order: 1
                     },
                     {
                         type: 'bar',
                         label: 'Monthly Saved',
-                        data: monthlySavings,
-                        backgroundColor: isDark() ? 'rgba(99, 102, 241, 0.4)' : 'rgba(99, 102, 241, 0.22)',
-                        borderColor: '#6366f1',
-                        borderWidth: 1.5,
-                        borderRadius: 6,
+                        data: cumulativeData.map(d => parseFloat(d.monthly_savings) || 0),
+                        backgroundColor: isDark() ? 'rgba(129, 140, 248, 0.32)' : 'rgba(79, 70, 229, 0.20)',
+                        borderColor: c.primary,
+                        borderWidth: 1,
+                        borderRadius: 4,
                         order: 2
                     }
                 ]
@@ -259,62 +338,223 @@ window.FinanceCharts = (function() {
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-                interaction: {
-                    intersect: false,
-                    mode: 'index'
-                },
+                animation: { duration: 250 },
+                interaction: { intersect: false, mode: 'index' },
                 plugins: {
                     legend: {
                         position: 'top',
+                        align: 'end',
                         labels: {
-                            color: getTextColor(),
-                            font: { family: 'Inter', size: 12, weight: 600 },
+                            color: c.text,
+                            font: { family: 'Inter', size: 12, weight: 500 },
                             usePointStyle: true,
                             pointStyle: 'circle',
-                            padding: 15
+                            boxWidth: 8,
+                            padding: 16
                         }
                     },
                     tooltip: {
-                        backgroundColor: 'rgba(17, 24, 39, 0.92)',
-                        titleColor: '#f3f4f6',
-                        bodyColor: '#e5e7eb',
-                        borderColor: 'rgba(255, 255, 255, 0.1)',
+                        backgroundColor: c.tooltipBg,
+                        titleColor: '#F1F5F9',
+                        bodyColor: '#E2E8F0',
+                        borderColor: c.tooltipBorder,
                         borderWidth: 1,
-                        padding: 12,
-                        cornerRadius: 10,
+                        padding: 10,
+                        cornerRadius: 8,
                         callbacks: {
-                            label: function(context) {
-                                return context.dataset.label + ': ' + formatINR(context.raw);
-                            }
+                            label: (context) => ' ' + context.dataset.label + ': ' + formatINR(context.raw)
                         }
                     }
                 },
                 scales: {
                     x: {
-                        grid: { color: getGridColor() },
-                        ticks: { color: getTextColor(), font: { family: 'Inter', size: 11 } }
+                        grid: { display: false },
+                        ticks: { color: c.text, font: { family: 'Inter', size: 11 } }
                     },
                     y: {
-                        grid: { color: getGridColor() },
+                        grid: { color: c.grid },
+                        border: { display: false },
                         ticks: {
-                            color: getTextColor(),
+                            color: c.text,
                             font: { family: 'Inter', size: 11 },
-                            callback: function(val) {
-                                if (Math.abs(val) >= 100000) return '₹' + (val / 100000).toFixed(1) + 'L';
-                                if (Math.abs(val) >= 1000) return '₹' + (val / 1000).toFixed(0) + 'k';
-                                return '₹' + val;
-                            }
+                            callback: (val) => formatCompactINR(val)
                         }
                     }
                 }
             }
         });
+
+        instances.set(canvasId, chart);
+        return chart;
+    }
+
+    function createBarChart(canvasId, labels, values, datasetLabel) {
+        const canvas = document.getElementById(canvasId);
+        if (!canvas) return null;
+        destroyChart(canvasId);
+
+        if (!labels || !labels.length) {
+            showEmptyChartState(canvas, 'No data recorded yet.');
+            return null;
+        }
+        clearEmptyChartState(canvas);
+
+        const c = getThemeColors();
+        const palette = ['#4F46E5', '#059669', '#D97706', '#0284C7', '#7C3AED'];
+        const chart = new Chart(canvas.getContext('2d'), {
+            type: 'bar',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: datasetLabel || 'Amount',
+                    data: values,
+                    backgroundColor: labels.map((_, idx) => palette[idx % palette.length]),
+                    borderRadius: 6,
+                    maxBarThickness: 48
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: { duration: 250 },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        backgroundColor: c.tooltipBg,
+                        titleColor: '#F1F5F9',
+                        bodyColor: '#E2E8F0',
+                        borderColor: c.tooltipBorder,
+                        borderWidth: 1,
+                        padding: 10,
+                        cornerRadius: 8,
+                        callbacks: {
+                            label: (ctx) => ' ' + formatINR(ctx.raw)
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        grid: { display: false },
+                        ticks: { color: c.text, font: { family: 'Inter', size: 11 } }
+                    },
+                    y: {
+                        grid: { color: c.grid },
+                        border: { display: false },
+                        ticks: {
+                            color: c.text,
+                            font: { family: 'Inter', size: 11 },
+                            callback: (val) => formatCompactINR(val)
+                        }
+                    }
+                }
+            }
+        });
+
+        instances.set(canvasId, chart);
+        return chart;
+    }
+
+    function createForecastChart(canvasId, forecast) {
+        const canvas = document.getElementById(canvasId);
+        if (!canvas) return null;
+        destroyChart(canvasId);
+
+        if (!forecast || !forecast.length) {
+            showEmptyChartState(canvas, 'No forecast projection data available.');
+            return null;
+        }
+        clearEmptyChartState(canvas);
+
+        const c = getThemeColors();
+        const chart = new Chart(canvas.getContext('2d'), {
+            type: 'line',
+            data: {
+                labels: forecast.map(f => f.month_name),
+                datasets: [
+                    {
+                        label: 'Projected Balance',
+                        data: forecast.map(f => f.balance),
+                        borderColor: c.primary,
+                        backgroundColor: isDark() ? 'rgba(129, 140, 248, 0.12)' : 'rgba(79, 70, 229, 0.08)',
+                        fill: true,
+                        tension: 0.3,
+                        borderWidth: 2.5,
+                        pointBackgroundColor: c.primary,
+                        pointRadius: 3.5
+                    },
+                    {
+                        label: 'Projected Monthly Savings',
+                        data: forecast.map(f => f.savings),
+                        borderColor: c.success,
+                        backgroundColor: 'transparent',
+                        borderDash: [4, 4],
+                        tension: 0.3,
+                        borderWidth: 2,
+                        pointBackgroundColor: c.success,
+                        pointRadius: 3
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: { duration: 250 },
+                interaction: { mode: 'index', intersect: false },
+                plugins: {
+                    legend: {
+                        position: 'top',
+                        align: 'end',
+                        labels: {
+                            color: c.text,
+                            font: { family: 'Inter', size: 12, weight: 500 },
+                            usePointStyle: true,
+                            pointStyle: 'circle',
+                            boxWidth: 8,
+                            padding: 16
+                        }
+                    },
+                    tooltip: {
+                        backgroundColor: c.tooltipBg,
+                        titleColor: '#F1F5F9',
+                        bodyColor: '#E2E8F0',
+                        borderColor: c.tooltipBorder,
+                        borderWidth: 1,
+                        padding: 10,
+                        cornerRadius: 8,
+                        callbacks: {
+                            label: (ctx) => ' ' + ctx.dataset.label + ': ' + formatINR(ctx.raw)
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        grid: { display: false },
+                        ticks: { color: c.text, font: { family: 'Inter', size: 11 } }
+                    },
+                    y: {
+                        grid: { color: c.grid },
+                        border: { display: false },
+                        ticks: {
+                            color: c.text,
+                            font: { family: 'Inter', size: 11 },
+                            callback: (val) => formatCompactINR(val)
+                        }
+                    }
+                }
+            }
+        });
+
+        instances.set(canvasId, chart);
+        return chart;
     }
 
     return {
-        formatINR: formatINR,
-        createCashFlowChart: createCashFlowChart,
-        createExpenseDonutChart: createExpenseDonutChart,
-        createCumulativeSavingsChart: createCumulativeSavingsChart
+        formatINR,
+        observeAndRender,
+        createCashFlowChart,
+        createExpenseDonutChart,
+        createCumulativeSavingsChart,
+        createBarChart,
+        createForecastChart
     };
 })();

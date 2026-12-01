@@ -8,7 +8,12 @@ require_once __DIR__ . '/../../includes/functions.php';
 require_once __DIR__ . '/../../includes/calendar.php';
 require_once __DIR__ . '/../../includes/finance.php';
 
+sendSecurityHeaders(true);
 startSecureSession();
+
+if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+    jsonResponse(['success' => false, 'message' => 'Method not allowed'], 405);
+}
 
 if (!isLoggedIn()) {
     jsonResponse(['success' => false, 'message' => 'Unauthorized'], 401);
@@ -18,33 +23,27 @@ $userId = getCurrentUserId();
 $db = getDB();
 $settings = getUserSettings($userId);
 
-$year = (int)($_GET['year'] ?? date('Y'));
-$month = (int)($_GET['month'] ?? date('n'));
+$year = max(2000, min(2100, (int)($_GET['year'] ?? date('Y'))));
+$month = max(1, min(12, (int)($_GET['month'] ?? date('n'))));
 
 $calData = getCalendarData($year, $month, $settings);
 $workingDays = getWorkingDays($year, $month, $settings);
+$range = getMonthDateRange($year, $month);
 
-// Expenses for days (totals)
 $stmt = $db->prepare(
-    'SELECT DATE(expense_date) as exp_date, SUM(amount) as total 
-     FROM expenses 
-     WHERE user_id = ? AND YEAR(expense_date) = ? AND MONTH(expense_date) = ? 
-     GROUP BY DATE(expense_date)'
-);
-$stmt->execute([$userId, $year, $month]);
-$expenses = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
-
-// Itemized expenses by day
-$stmt = $db->prepare(
-    'SELECT * FROM expenses 
-     WHERE user_id = ? AND YEAR(expense_date) = ? AND MONTH(expense_date) = ? 
+    'SELECT id, category, title, amount, expense_date, payment_method, notes
+     FROM expenses
+     WHERE user_id = ? AND expense_date >= ? AND expense_date < ?
      ORDER BY expense_date ASC, created_at ASC'
 );
-$stmt->execute([$userId, $year, $month]);
+$stmt->execute([$userId, $range['start'], $range['end']]);
 $allExp = $stmt->fetchAll();
+
+$expenses = [];
 $expensesByDayItems = [];
 foreach ($allExp as $e) {
-    $d = date('Y-m-d', strtotime($e['expense_date']));
+    $d = $e['expense_date'];
+    $expenses[$d] = ($expenses[$d] ?? 0.0) + (float)$e['amount'];
     $expensesByDayItems[$d][] = $e;
 }
 

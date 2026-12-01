@@ -1,118 +1,183 @@
 <?php
 /**
- * Header Template — Shared across all pages
+ * Header Template — Shared across all authenticated pages
  */
 if (!defined('PAGE_TITLE')) define('PAGE_TITLE', 'Dashboard');
 if (!defined('PAGE_ID')) define('PAGE_ID', 'dashboard');
 
+$pageSubtitles = [
+    'dashboard' => 'Monthly and annual financial overview',
+    'income'    => 'Salary schedule and additional income streams',
+    'expenses'  => 'Daily spending and recurring commitments',
+    'friends'   => 'Personal loans lent and repayments',
+    'goals'     => 'Savings targets and milestone projections',
+    'emi'       => 'Loan amortization calculator and active EMIs',
+    'calendar'  => 'Working days, holidays, and daily spending',
+    'analytics' => 'Historical cash flow and category insights',
+    'forecast'  => '12-month forward cash flow projections',
+    'reports'   => 'Monthly financial statements and exports',
+    'networth'  => 'Assets, liabilities, and net worth summary',
+    'settings'  => 'Financial rules, wallet balances, and security',
+];
+if (!defined('PAGE_SUBTITLE')) {
+    define('PAGE_SUBTITLE', $pageSubtitles[PAGE_ID] ?? 'Personal Financial Management');
+}
+
 $currentUser = getCurrentUser();
-$userTheme = $_SESSION['user_theme'] ?? 'light';
+$userTheme = in_array(($_SESSION['user_theme'] ?? 'light'), ['light', 'dark'], true)
+    ? $_SESSION['user_theme']
+    : 'light';
 $csrfToken = generateCSRFToken();
 ?>
 <!DOCTYPE html>
 <html lang="en" data-theme="<?= e($userTheme) ?>">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title><?= e(PAGE_TITLE) ?> — <?= APP_NAME ?></title>
-    
-    <!-- Bootstrap 5 -->
+    <meta name="csrf-token" content="<?= e($csrfToken) ?>">
+
+    <!-- Prevent theme flicker before first paint -->
+    <script>
+        (function() {
+            try {
+                var saved = localStorage.getItem('myfinance_theme');
+                if (saved === 'dark' || saved === 'light') {
+                    document.documentElement.setAttribute('data-theme', saved);
+                }
+            } catch (e) {}
+        })();
+    </script>
+
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Bootstrap 5 CSS (grid & utilities) -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <!-- Font Awesome 6 -->
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
-    <!-- Google Fonts -->
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
-    <!-- Chart.js -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-    <!-- GSAP -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
-    <!-- Three.js (only on dashboard) -->
-    <?php if (PAGE_ID === 'dashboard'): ?>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <?php endif; ?>
-    <!-- Custom CSS -->
-    <link href="assets/css/style.css" rel="stylesheet">
-    
-    <meta name="csrf-token" content="<?= e($csrfToken) ?>">
+    <!-- Centralized Fintech Design System -->
+    <link href="<?= e(assetUrl('assets/css/style.css')) ?>" rel="stylesheet">
 </head>
 <body class="theme-<?= e($userTheme) ?>">
-    
-    <!-- ─── THREE.JS BACKGROUND CANVAS ─── -->
-    <?php if (PAGE_ID === 'dashboard'): ?>
-    <canvas id="three-bg" class="three-background"></canvas>
-    <?php endif; ?>
 
-    <!-- ─── APP WRAPPER ─── -->
+    <!-- Mobile Sidebar Backdrop -->
+    <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
+
     <div class="app-wrapper" id="appWrapper">
-        
+
         <!-- ─── SIDEBAR ─── -->
-        <aside class="sidebar" id="sidebar">
+        <aside class="sidebar" id="sidebar" aria-label="Sidebar Navigation">
             <div class="sidebar-header">
-                <div class="sidebar-logo">
-                    <div class="logo-icon">
+                <a href="dashboard.php" class="sidebar-logo">
+                    <div class="logo-icon" aria-hidden="true">
                         <i class="fas fa-chart-pie"></i>
                     </div>
                     <span class="logo-text"><?= APP_NAME ?></span>
-                </div>
-                <button class="sidebar-toggle d-lg-none" id="sidebarClose" aria-label="Close menu">
-                    <i class="fas fa-times"></i>
+                </a>
+                <button type="button" class="sidebar-toggle d-lg-none" id="sidebarClose" aria-label="Close navigation menu">
+                    <i class="fas fa-times" aria-hidden="true"></i>
                 </button>
             </div>
-            
-            <nav class="sidebar-nav">
-                <ul class="nav-list">
-                    <li class="nav-item <?= PAGE_ID === 'dashboard' ? 'active' : '' ?>">
-                        <a href="dashboard.php"><i class="fas fa-th-large"></i><span>Dashboard</span></a>
-                    </li>
-                    <li class="nav-item <?= PAGE_ID === 'income' ? 'active' : '' ?>">
-                        <a href="income.php"><i class="fas fa-wallet"></i><span>Income</span></a>
-                    </li>
-                    <li class="nav-item <?= PAGE_ID === 'expenses' ? 'active' : '' ?>">
-                        <a href="expenses.php"><i class="fas fa-receipt"></i><span>Expenses</span></a>
-                    </li>
-                    <li class="nav-item <?= PAGE_ID === 'friends' ? 'active' : '' ?>">
-                        <a href="friends.php"><i class="fas fa-user-friends"></i><span>Friends</span></a>
-                    </li>
-                    <li class="nav-item <?= PAGE_ID === 'goals' ? 'active' : '' ?>">
-                        <a href="goals.php"><i class="fas fa-bullseye"></i><span>Goals</span></a>
-                    </li>
-                    <li class="nav-item <?= PAGE_ID === 'emi' ? 'active' : '' ?>">
-                        <a href="emi.php"><i class="fas fa-calculator"></i><span>EMI</span></a>
-                    </li>
-                    <li class="nav-item <?= PAGE_ID === 'calendar' ? 'active' : '' ?>">
-                        <a href="calendar-view.php"><i class="fas fa-calendar-alt"></i><span>Calendar</span></a>
-                    </li>
-                    <li class="nav-item <?= PAGE_ID === 'analytics' ? 'active' : '' ?>">
-                        <a href="analytics.php"><i class="fas fa-chart-line"></i><span>Analytics</span></a>
-                    </li>
-                    <li class="nav-item <?= PAGE_ID === 'forecast' ? 'active' : '' ?>">
-                        <a href="forecast.php"><i class="fas fa-crystal-ball"></i><span>Forecast</span></a>
-                    </li>
-                    <li class="nav-item <?= PAGE_ID === 'reports' ? 'active' : '' ?>">
-                        <a href="reports.php"><i class="fas fa-file-alt"></i><span>Reports</span></a>
-                    </li>
-                    <li class="nav-item <?= PAGE_ID === 'networth' ? 'active' : '' ?>">
-                        <a href="net-worth.php"><i class="fas fa-coins"></i><span>Net Worth</span></a>
-                    </li>
-                </ul>
-                
-                <div class="nav-divider"></div>
-                
-                <ul class="nav-list">
-                    <li class="nav-item <?= PAGE_ID === 'settings' ? 'active' : '' ?>">
-                        <a href="settings.php"><i class="fas fa-cog"></i><span>Settings</span></a>
-                    </li>
-                    <li class="nav-item">
-                        <a href="logout.php"><i class="fas fa-sign-out-alt"></i><span>Logout</span></a>
-                    </li>
-                </ul>
+
+            <nav class="sidebar-nav" aria-label="Main navigation">
+                <div class="nav-group">
+                    <div class="nav-group-label">Overview</div>
+                    <ul class="nav-list">
+                        <li class="nav-item <?= PAGE_ID === 'dashboard' ? 'active' : '' ?>">
+                            <a href="dashboard.php" <?= PAGE_ID === 'dashboard' ? 'aria-current="page"' : '' ?>>
+                                <i class="fas fa-th-large" aria-hidden="true"></i><span>Dashboard</span>
+                            </a>
+                        </li>
+                    </ul>
+                </div>
+
+                <div class="nav-group">
+                    <div class="nav-group-label">Financial Management</div>
+                    <ul class="nav-list">
+                        <li class="nav-item <?= PAGE_ID === 'income' ? 'active' : '' ?>">
+                            <a href="income.php" <?= PAGE_ID === 'income' ? 'aria-current="page"' : '' ?>>
+                                <i class="fas fa-wallet" aria-hidden="true"></i><span>Income</span>
+                            </a>
+                        </li>
+                        <li class="nav-item <?= PAGE_ID === 'expenses' ? 'active' : '' ?>">
+                            <a href="expenses.php" <?= PAGE_ID === 'expenses' ? 'aria-current="page"' : '' ?>>
+                                <i class="fas fa-receipt" aria-hidden="true"></i><span>Expenses</span>
+                            </a>
+                        </li>
+                        <li class="nav-item <?= PAGE_ID === 'friends' ? 'active' : '' ?>">
+                            <a href="friends.php" <?= PAGE_ID === 'friends' ? 'aria-current="page"' : '' ?>>
+                                <i class="fas fa-user-friends" aria-hidden="true"></i><span>Friends</span>
+                            </a>
+                        </li>
+                        <li class="nav-item <?= PAGE_ID === 'goals' ? 'active' : '' ?>">
+                            <a href="goals.php" <?= PAGE_ID === 'goals' ? 'aria-current="page"' : '' ?>>
+                                <i class="fas fa-bullseye" aria-hidden="true"></i><span>Goals</span>
+                            </a>
+                        </li>
+                        <li class="nav-item <?= PAGE_ID === 'emi' ? 'active' : '' ?>">
+                            <a href="emi.php" <?= PAGE_ID === 'emi' ? 'aria-current="page"' : '' ?>>
+                                <i class="fas fa-calculator" aria-hidden="true"></i><span>EMI</span>
+                            </a>
+                        </li>
+                    </ul>
+                </div>
+
+                <div class="nav-group">
+                    <div class="nav-group-label">Planning &amp; Analysis</div>
+                    <ul class="nav-list">
+                        <li class="nav-item <?= PAGE_ID === 'calendar' ? 'active' : '' ?>">
+                            <a href="calendar-view.php" <?= PAGE_ID === 'calendar' ? 'aria-current="page"' : '' ?>>
+                                <i class="fas fa-calendar-alt" aria-hidden="true"></i><span>Calendar</span>
+                            </a>
+                        </li>
+                        <li class="nav-item <?= PAGE_ID === 'analytics' ? 'active' : '' ?>">
+                            <a href="analytics.php" <?= PAGE_ID === 'analytics' ? 'aria-current="page"' : '' ?>>
+                                <i class="fas fa-chart-line" aria-hidden="true"></i><span>Analytics</span>
+                            </a>
+                        </li>
+                        <li class="nav-item <?= PAGE_ID === 'forecast' ? 'active' : '' ?>">
+                            <a href="forecast.php" <?= PAGE_ID === 'forecast' ? 'aria-current="page"' : '' ?>>
+                                <i class="fas fa-arrow-trend-up" aria-hidden="true"></i><span>Forecast</span>
+                            </a>
+                        </li>
+                        <li class="nav-item <?= PAGE_ID === 'reports' ? 'active' : '' ?>">
+                            <a href="reports.php" <?= PAGE_ID === 'reports' ? 'aria-current="page"' : '' ?>>
+                                <i class="fas fa-file-alt" aria-hidden="true"></i><span>Reports</span>
+                            </a>
+                        </li>
+                        <li class="nav-item <?= PAGE_ID === 'networth' ? 'active' : '' ?>">
+                            <a href="net-worth.php" <?= PAGE_ID === 'networth' ? 'aria-current="page"' : '' ?>>
+                                <i class="fas fa-coins" aria-hidden="true"></i><span>Net Worth</span>
+                            </a>
+                        </li>
+                    </ul>
+                </div>
+
+                <div class="nav-group">
+                    <div class="nav-group-label">Account</div>
+                    <ul class="nav-list">
+                        <li class="nav-item <?= PAGE_ID === 'settings' ? 'active' : '' ?>">
+                            <a href="settings.php" <?= PAGE_ID === 'settings' ? 'aria-current="page"' : '' ?>>
+                                <i class="fas fa-cog" aria-hidden="true"></i><span>Settings</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a href="logout.php">
+                                <i class="fas fa-sign-out-alt" aria-hidden="true"></i><span>Logout</span>
+                            </a>
+                        </li>
+                    </ul>
+                </div>
             </nav>
-            
-            <!-- Sidebar user card -->
+
+            <!-- Compact User Profile -->
             <div class="sidebar-footer">
                 <div class="user-card">
-                    <div class="user-avatar">
-                        <?= strtoupper(substr($currentUser['name'] ?? 'U', 0, 1)) ?>
+                    <div class="user-avatar" aria-hidden="true">
+                        <?= e(strtoupper(substr($currentUser['name'] ?? 'U', 0, 1))) ?>
                     </div>
                     <div class="user-info">
                         <div class="user-name"><?= e($currentUser['name'] ?? 'User') ?></div>
@@ -121,30 +186,31 @@ $csrfToken = generateCSRFToken();
                 </div>
             </div>
         </aside>
-        
+
         <!-- ─── MAIN CONTENT ─── -->
         <main class="main-content" id="mainContent">
-            <!-- Top bar -->
-            <header class="top-bar">
+            <header class="top-bar" role="banner">
                 <div class="top-bar-left">
-                    <button class="hamburger d-lg-none" id="hamburgerBtn" aria-label="Open menu">
-                        <i class="fas fa-bars"></i>
+                    <button type="button" class="hamburger d-lg-none" id="hamburgerBtn"
+                            aria-label="Open navigation menu" aria-controls="sidebar" aria-expanded="false">
+                        <i class="fas fa-bars" aria-hidden="true"></i>
                     </button>
                     <div class="page-title-area">
                         <h1 class="page-title"><?= e(PAGE_TITLE) ?></h1>
-                        <p class="page-subtitle">Personal Financial Command Center</p>
+                        <p class="page-subtitle"><?= e(PAGE_SUBTITLE) ?></p>
                     </div>
                 </div>
                 <div class="top-bar-right">
-                    <div class="current-date">
-                        <i class="far fa-calendar"></i>
+                    <div class="current-date" title="Today's date">
+                        <i class="far fa-calendar" aria-hidden="true"></i>
                         <span><?= date('d M Y') ?></span>
                     </div>
-                    <button class="theme-toggle" id="themeToggle" aria-label="Toggle theme">
-                        <i class="fas fa-<?= $userTheme === 'dark' ? 'moon' : 'sun' ?>"></i>
+                    <button type="button" class="theme-toggle" id="themeToggle"
+                            aria-label="Toggle color theme"
+                            aria-pressed="<?= $userTheme === 'dark' ? 'true' : 'false' ?>">
+                        <i class="fas fa-<?= $userTheme === 'dark' ? 'moon' : 'sun' ?>" aria-hidden="true"></i>
                     </button>
                 </div>
             </header>
-            
-            <!-- Page content container -->
+
             <div class="content-wrapper">

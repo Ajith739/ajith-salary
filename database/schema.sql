@@ -8,8 +8,8 @@ SET AUTOCOMMIT = 0;
 START TRANSACTION;
 SET time_zone = "+05:30";
 
-CREATE DATABASE IF NOT EXISTS `myfinance` 
-  DEFAULT CHARACTER SET utf8mb4 
+CREATE DATABASE IF NOT EXISTS `myfinance`
+  DEFAULT CHARACTER SET utf8mb4
   COLLATE utf8mb4_unicode_ci;
 
 USE `myfinance`;
@@ -67,6 +67,7 @@ CREATE TABLE `income` (
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_income_user_date` (`user_id`, `income_date`),
+  KEY `idx_income_user_type_date` (`user_id`, `income_type`, `income_date`),
   CONSTRAINT `fk_income_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
@@ -79,7 +80,8 @@ CREATE TABLE `expense_categories` (
   `color` VARCHAR(20) DEFAULT '#6366f1',
   `is_default` TINYINT(1) DEFAULT 0,
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  KEY `idx_exp_cat_name` (`name`)
 ) ENGINE=InnoDB;
 
 -- ─── EXPENSES ───
@@ -98,6 +100,8 @@ CREATE TABLE `expenses` (
   `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_expense_user_date` (`user_id`, `expense_date`),
+  KEY `idx_expense_user_cat_date` (`user_id`, `category`, `expense_date`),
+  KEY `idx_expense_user_amount` (`user_id`, `amount`),
   KEY `idx_expense_category` (`category`),
   CONSTRAINT `fk_expense_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB;
@@ -118,6 +122,7 @@ CREATE TABLE `recurring_expenses` (
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  KEY `idx_recurring_user_active` (`user_id`, `active`),
   CONSTRAINT `fk_recurring_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
@@ -133,6 +138,7 @@ CREATE TABLE `recharge_history` (
   `notes` VARCHAR(255) DEFAULT NULL,
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  KEY `idx_recharge_user_date` (`user_id`, `recharge_date`),
   CONSTRAINT `fk_recharge_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
@@ -145,6 +151,7 @@ CREATE TABLE `friends` (
   `notes` TEXT DEFAULT NULL,
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  KEY `idx_friends_user_name` (`user_id`, `name`),
   CONSTRAINT `fk_friend_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
@@ -160,6 +167,8 @@ CREATE TABLE `friend_transactions` (
   `notes` TEXT DEFAULT NULL,
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  KEY `idx_ft_user_type_date` (`user_id`, `type`, `transaction_date`),
+  KEY `idx_ft_friend_type` (`friend_id`, `type`),
   CONSTRAINT `fk_ft_friend` FOREIGN KEY (`friend_id`) REFERENCES `friends`(`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_ft_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB;
@@ -181,6 +190,7 @@ CREATE TABLE `financial_goals` (
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  KEY `idx_goals_user_status_priority` (`user_id`, `status`, `priority`),
   CONSTRAINT `fk_goal_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
@@ -194,6 +204,7 @@ CREATE TABLE `goal_contributions` (
   `notes` VARCHAR(255) DEFAULT NULL,
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  KEY `idx_gc_user_date` (`user_id`, `contribution_date`),
   CONSTRAINT `fk_gc_goal` FOREIGN KEY (`goal_id`) REFERENCES `financial_goals`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
@@ -216,6 +227,7 @@ CREATE TABLE `loans` (
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  KEY `idx_loans_user_active_start` (`user_id`, `active`, `start_date`),
   CONSTRAINT `fk_loan_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
@@ -233,6 +245,7 @@ CREATE TABLE `loan_payments` (
   `status` ENUM('pending','paid','overdue') DEFAULT 'pending',
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  KEY `idx_lp_user_loan_status` (`user_id`, `loan_id`, `status`),
   CONSTRAINT `fk_lp_loan` FOREIGN KEY (`loan_id`) REFERENCES `loans`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
@@ -281,6 +294,7 @@ CREATE TABLE `transactions` (
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_tx_user_date` (`user_id`, `transaction_date`),
+  KEY `idx_tx_user_type_date` (`user_id`, `type`, `transaction_date`),
   KEY `idx_tx_type` (`type`),
   CONSTRAINT `fk_tx_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB;
@@ -298,6 +312,7 @@ CREATE TABLE `wallet_accounts` (
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  KEY `idx_wallet_user_active` (`user_id`, `active`),
   CONSTRAINT `fk_wallet_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
@@ -313,6 +328,7 @@ CREATE TABLE `notifications` (
   `action_url` VARCHAR(255) DEFAULT NULL,
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  KEY `idx_notif_user_read` (`user_id`, `is_read`, `created_at`),
   CONSTRAINT `fk_notif_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 

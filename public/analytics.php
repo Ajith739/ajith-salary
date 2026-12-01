@@ -16,11 +16,10 @@ requireAuth();
 $userId = getCurrentUserId();
 $db = getDB();
 
-// Fetch 12-month trend data
-$trendData = [];
 $currentMonth = (int)date('n');
 $currentYear = (int)date('Y');
 
+$periods = [];
 for ($i = 11; $i >= 0; $i--) {
     $m = $currentMonth - $i;
     $y = $currentYear;
@@ -28,68 +27,68 @@ for ($i = 11; $i >= 0; $i--) {
         $m += 12;
         $y--;
     }
-    
-    $stmt = $db->prepare('SELECT * FROM monthly_financials WHERE user_id = ? AND year = ? AND month = ?');
-    $stmt->execute([$userId, $y, $m]);
-    $mf = $stmt->fetch();
-    
-    // If not generated, generate now
-    if (!$mf) {
-        $mf = generateMonthlyFinancialRecord($userId, $y, $m);
-    }
-    
-    $trendData[] = [
-        'label' => getShortMonthName($m) . ' ' . substr((string)$y, 2),
-        'income' => (float)($mf['total_income'] ?? 0),
-        'expenses' => (float)($mf['total_expenses'] ?? 0),
-        'savings' => (float)($mf['savings'] ?? 0),
-        'savings_rate' => (float)($mf['savings_rate'] ?? 0)
-    ];
+    $periods[] = ['year' => $y, 'month' => $m];
 }
 
-// Compute 12-Month Cumulative Wealth Accumulation
+// Single batch lookup + batch generation for missing months
+$monthlyBatch = getMonthlyFinancialsBatch($userId, $periods, true);
+
+$trendData = [];
 $cumulativeSavingsData = [];
-$runningSavings = 0;
-foreach ($trendData as $t) {
-    $runningSavings += (float)$t['savings'];
+$runningSavings = 0.0;
+$sumSavingsRate = 0.0;
+
+foreach ($periods as $p) {
+    $mf = $monthlyBatch[$p['year'] . '-' . $p['month']];
+    $label = getShortMonthName($p['month']) . ' ' . substr((string)$p['year'], 2);
+    $sav = (float)$mf['savings'];
+    $runningSavings += $sav;
+    $sumSavingsRate += (float)$mf['savings_rate'];
+
+    $trendData[] = [
+        'label' => $label,
+        'income' => (float)$mf['total_income'],
+        'expenses' => (float)$mf['total_expenses'],
+        'savings' => $sav,
+        'savings_rate' => (float)$mf['savings_rate']
+    ];
     $cumulativeSavingsData[] = [
-        'label' => $t['label'],
-        'monthly_savings' => (float)$t['savings'],
+        'label' => $label,
+        'monthly_savings' => $sav,
         'cumulative_savings' => $runningSavings
     ];
 }
-$latestCumulative = !empty($cumulativeSavingsData) ? end($cumulativeSavingsData)['cumulative_savings'] : 0;
-$avgMonthlySavings = count($trendData) > 0 ? round($runningSavings / count($trendData), 2) : 0;
 
-// Category Breakdown (All-time or last 6 months)
+$latestCumulative = !empty($cumulativeSavingsData) ? end($cumulativeSavingsData)['cumulative_savings'] : 0.0;
+$avgMonthlySavings = count($trendData) > 0 ? round($runningSavings / count($trendData), 2) : 0.0;
+$avgSavingsRate = count($trendData) > 0 ? round($sumSavingsRate / count($trendData), 1) : 0.0;
+
+// Category Breakdown
 $stmt = $db->prepare(
-    'SELECT category, SUM(amount) as total FROM expenses 
-     WHERE user_id = ? 
-     GROUP BY category ORDER BY total DESC'
+    'SELECT category, SUM(amount) AS total FROM expenses
+     WHERE user_id = ? GROUP BY category ORDER BY total DESC'
 );
 $stmt->execute([$userId]);
 $categoryBreakdown = $stmt->fetchAll();
 
 // Payment Method Breakdown
 $stmt = $db->prepare(
-    'SELECT payment_method, SUM(amount) as total FROM expenses 
-     WHERE user_id = ? 
-     GROUP BY payment_method ORDER BY total DESC'
+    'SELECT payment_method, SUM(amount) AS total FROM expenses
+     WHERE user_id = ? GROUP BY payment_method ORDER BY total DESC'
 );
 $stmt->execute([$userId]);
 $paymentMethods = $stmt->fetchAll();
 
 // Top 5 Largest Expenses
 $stmt = $db->prepare(
-    'SELECT * FROM expenses WHERE user_id = ? ORDER BY amount DESC LIMIT 5'
+    'SELECT id, expense_date, title, category, payment_method, amount, notes
+     FROM expenses WHERE user_id = ? ORDER BY amount DESC LIMIT 5'
 );
 $stmt->execute([$userId]);
 $largestExpenses = $stmt->fetchAll();
 
-// All-time totals
 $totalAllTimeExpenses = array_sum(array_column($categoryBreakdown, 'total'));
-$avgSavingsRate = count($trendData) > 0 ? round(array_sum(array_column($trendData, 'savings_rate')) / count($trendData), 1) : 0;
-$maxExpense = !empty($largestExpenses) ? (float)$largestExpenses[0]['amount'] : 0;
+$maxExpense = !empty($largestExpenses) ? (float)$largestExpenses[0]['amount'] : 0.0;
 
 include __DIR__ . '/../includes/header.php';
 ?>
@@ -97,113 +96,133 @@ include __DIR__ . '/../includes/header.php';
 <!-- ─── PAGE HEADER ─── -->
 <div class="page-header-actions">
     <div>
-        <h2 style="font-size: 1.4rem; font-weight: 800; margin: 0;">Financial Analytics & Trends</h2>
-        <p style="color: var(--text-muted); font-size: 0.85rem; margin: 0;">Historical cashflow patterns, payment channels, and category allocations</p>
+        <h2 class="page-heading">Financial Analytics &amp; Trends</h2>
+        <p class="page-lead">12-month cash flow, cumulative savings, and spending patterns</p>
     </div>
 </div>
 
 <!-- ─── STATS CARDS ─── -->
-<div class="overview-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));">
-    <div class="stat-card stat-expense" data-animate>
-        <div class="stat-icon"><i class="fas fa-receipt"></i></div>
+<section class="kpi-grid-4" aria-label="Analytics highlights">
+    <div class="stat-card stat-expense">
+        <div class="stat-card-top">
+            <span class="stat-label">All-Time Spending</span>
+            <div class="stat-icon" aria-hidden="true"><i class="fas fa-receipt"></i></div>
+        </div>
         <div class="stat-content">
-            <div class="stat-label">All-Time Spending</div>
-            <div class="stat-value" data-count="<?= $totalAllTimeExpenses ?>"><?= formatINR($totalAllTimeExpenses) ?></div>
-            <div class="stat-meta">Recorded expenses</div>
+            <div class="stat-value"><?= formatINR($totalAllTimeExpenses) ?></div>
+            <div class="stat-meta">Recorded personal expenses</div>
         </div>
     </div>
-    <div class="stat-card stat-savings" data-animate>
-        <div class="stat-icon"><i class="fas fa-percentage"></i></div>
+
+    <div class="stat-card stat-savings">
+        <div class="stat-card-top">
+            <span class="stat-label">Avg Savings Rate</span>
+            <div class="stat-icon" aria-hidden="true"><i class="fas fa-percentage"></i></div>
+        </div>
         <div class="stat-content">
-            <div class="stat-label">Avg Savings Rate</div>
             <div class="stat-value"><?= $avgSavingsRate ?>%</div>
             <div class="stat-meta">Across last 12 months</div>
         </div>
     </div>
-    <div class="stat-card stat-friends" data-animate>
-        <div class="stat-icon"><i class="fas fa-trophy"></i></div>
+
+    <div class="stat-card stat-friends">
+        <div class="stat-card-top">
+            <span class="stat-label">Largest Expense</span>
+            <div class="stat-icon" aria-hidden="true"><i class="fas fa-trophy"></i></div>
+        </div>
         <div class="stat-content">
-            <div class="stat-label">Largest Expense</div>
-            <div class="stat-value" data-count="<?= $maxExpense ?>"><?= formatINR($maxExpense) ?></div>
-            <div class="stat-meta"><?= !empty($largestExpenses) ? e($largestExpenses[0]['title']) : 'None' ?></div>
+            <div class="stat-value"><?= formatINR($maxExpense) ?></div>
+            <div class="stat-meta"><?= !empty($largestExpenses) ? e($largestExpenses[0]['title']) : 'None recorded' ?></div>
         </div>
     </div>
-    <div class="stat-card stat-income" data-animate>
-        <div class="stat-icon"><i class="fas fa-tags"></i></div>
+
+    <div class="stat-card stat-income">
+        <div class="stat-card-top">
+            <span class="stat-label">Top Category</span>
+            <div class="stat-icon" aria-hidden="true"><i class="fas fa-tags"></i></div>
+        </div>
         <div class="stat-content">
-            <div class="stat-label">Top Category</div>
-            <div class="stat-value" style="font-size: 1.35rem;"><?= !empty($categoryBreakdown) ? e($categoryBreakdown[0]['category']) : 'None' ?></div>
-            <div class="stat-meta"><?= !empty($categoryBreakdown) ? formatINR((float)$categoryBreakdown[0]['total']) : '₹0' ?></div>
+            <div class="stat-value stat-value-sm"><?= !empty($categoryBreakdown) ? e($categoryBreakdown[0]['category']) : 'None' ?></div>
+            <div class="stat-meta"><?= !empty($categoryBreakdown) ? formatINR((float)$categoryBreakdown[0]['total']) : '₹0' ?> total</div>
         </div>
     </div>
-</div>
+</section>
 
 <!-- ─── CUMULATIVE WEALTH ACCUMULATION GRAPH ─── -->
-<div class="chart-card" data-animate style="margin-bottom: 1.75rem;">
-    <div class="chart-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+<div class="chart-card">
+    <div class="chart-header">
         <div>
-            <h3 style="margin-bottom: 0.25rem;"><i class="fas fa-layer-group text-success"></i> Cumulative Wealth Accumulation (Month-over-Month)</h3>
-            <p style="color: var(--text-muted); font-size: 0.8rem; margin: 0;">Progressive running total of savings accumulated each month (e.g. Month 1: ₹18,000 &rarr; Month 2: ₹36,000)</p>
+            <h3><i class="fas fa-layer-group text-success" aria-hidden="true"></i> Cumulative Savings Accumulation</h3>
+            <p>Progressive running total of net savings over the past 12 months</p>
         </div>
-        <div class="d-flex align-items-center gap-3">
-            <div style="text-align: right; background: var(--bg-hover); padding: 0.5rem 1rem; border-radius: 10px; border: 1px solid var(--border-color);">
-                <span style="font-size: 0.725rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; display: block; font-weight: 600;">Net Accumulated</span>
-                <span style="font-size: 1.25rem; font-weight: 800; color: <?= $latestCumulative >= 0 ? 'var(--success-light)' : 'var(--danger-light)' ?>;">
+        <div class="action-group">
+            <div class="sub-surface-box" style="padding: 8px 14px; text-align: right;">
+                <span class="text-muted" style="font-size: 11px; text-transform: uppercase; font-weight: 600; display: block;">Net Accumulated</span>
+                <strong class="tabular-nums <?= $latestCumulative >= 0 ? 'text-success' : 'text-danger' ?>" style="font-size: 16px;">
                     <?= formatINR($latestCumulative) ?>
-                </span>
+                </strong>
             </div>
-            <div style="text-align: right; background: var(--bg-hover); padding: 0.5rem 1rem; border-radius: 10px; border: 1px solid var(--border-color);" class="d-none d-sm-block">
-                <span style="font-size: 0.725rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; display: block; font-weight: 600;">Avg / Month</span>
-                <span style="font-size: 1.25rem; font-weight: 800; color: var(--primary-light);">
+            <div class="sub-surface-box d-none d-sm-block" style="padding: 8px 14px; text-align: right;">
+                <span class="text-muted" style="font-size: 11px; text-transform: uppercase; font-weight: 600; display: block;">Avg / Month</span>
+                <strong class="tabular-nums text-primary-accent" style="font-size: 16px;">
                     <?= formatINR($avgMonthlySavings) ?>
-                </span>
+                </strong>
             </div>
         </div>
     </div>
-    <div class="chart-body" style="height: 330px;">
+    <div class="chart-body chart-body-lg">
         <canvas id="cumulativeSavingsChart"></canvas>
     </div>
 </div>
 
 <!-- ─── 12-MONTH TREND CHART ─── -->
-<div class="chart-card" data-animate style="margin-bottom: 1.75rem;">
+<div class="chart-card">
     <div class="chart-header">
-        <h3><i class="fas fa-chart-area"></i> 12-Month Cashflow Trajectory</h3>
+        <div>
+            <h3><i class="fas fa-chart-area text-primary-accent" aria-hidden="true"></i> 12-Month Cash Flow Trajectory</h3>
+            <p>Monthly comparison of income, total expenses, and savings</p>
+        </div>
     </div>
-    <div class="chart-body" style="height: 320px;">
+    <div class="chart-body chart-body-lg">
         <canvas id="analyticsTrendChart"></canvas>
     </div>
 </div>
 
 <!-- ─── 2-COLUMN BREAKDOWN GRAPHS ─── -->
-<div class="charts-grid">
-    <!-- Category Donut -->
-    <div class="chart-card" data-animate>
+<section class="charts-grid-equal" aria-label="Category and payment channel breakdowns">
+    <div class="chart-card">
         <div class="chart-header">
-            <h3><i class="fas fa-chart-pie"></i> Category Distribution</h3>
+            <div>
+                <h3><i class="fas fa-chart-pie text-info" aria-hidden="true"></i> Category Distribution</h3>
+                <p>Share of personal spending by category</p>
+            </div>
         </div>
-        <div class="chart-body" style="height: 280px;">
+        <div class="chart-body">
             <canvas id="analyticsCategoryChart"></canvas>
         </div>
     </div>
 
-    <!-- Payment Methods Bar -->
-    <div class="chart-card" data-animate>
+    <div class="chart-card">
         <div class="chart-header">
-            <h3><i class="fas fa-wallet"></i> Payment Methods</h3>
+            <div>
+                <h3><i class="fas fa-wallet text-warning" aria-hidden="true"></i> Payment Methods</h3>
+                <p>Total outflow by payment channel</p>
+            </div>
         </div>
-        <div class="chart-body" style="height: 280px;">
+        <div class="chart-body">
             <canvas id="paymentMethodsChart"></canvas>
         </div>
     </div>
-</div>
+</section>
 
 <!-- ─── TOP 5 LARGEST EXPENSES ─── -->
-<div class="table-card" data-animate>
-    <div class="chart-header" style="padding: 1.25rem 1.5rem; margin-bottom: 0; border-bottom: 1px solid var(--border-color);">
-        <h3><i class="fas fa-fire text-danger"></i> Top 5 Largest Recorded Expenses</h3>
+<div class="table-card">
+    <div class="card-header-bar card-header-bordered">
+        <h3 class="section-heading">
+            <i class="fas fa-fire text-danger" aria-hidden="true"></i> Top 5 Largest Recorded Expenses
+        </h3>
     </div>
-    <div style="overflow-x: auto;">
+    <div class="table-responsive-wrap">
         <table class="custom-table">
             <thead>
                 <tr>
@@ -218,22 +237,23 @@ include __DIR__ . '/../includes/header.php';
             <tbody>
                 <?php if (empty($largestExpenses)): ?>
                 <tr>
-                    <td colspan="6" style="text-align: center; padding: 2.5rem; color: var(--text-muted);">
-                        No expenses logged yet.
+                    <td colspan="6">
+                        <div class="empty-state">
+                            <i class="fas fa-chart-bar" aria-hidden="true"></i>
+                            <p>No expenses logged yet.</p>
+                        </div>
                     </td>
                 </tr>
                 <?php else: foreach ($largestExpenses as $exp): ?>
                 <tr>
-                    <td><?= date('d M Y', strtotime($exp['expense_date'])) ?></td>
-                    <td style="font-weight: 700;"><?= e($exp['title']) ?></td>
-                    <td>
-                        <span class="badge-custom status-active"><?= e($exp['category']) ?></span>
-                    </td>
-                    <td style="text-transform: uppercase; font-size: 0.8rem;"><?= e($exp['payment_method']) ?></td>
-                    <td class="text-right" style="font-weight: 800; color: var(--danger-light); font-size: 1.05rem;">
+                    <td class="tabular-nums" style="white-space: nowrap;"><?= date('d M Y', strtotime($exp['expense_date'])) ?></td>
+                    <td style="font-weight: 600;"><?= e($exp['title']) ?></td>
+                    <td><span class="badge-custom status-active"><?= e($exp['category']) ?></span></td>
+                    <td><span class="badge-custom status-neutral" style="text-transform: uppercase;"><?= e($exp['payment_method']) ?></span></td>
+                    <td class="text-right tabular-nums text-danger" style="font-weight: 700; white-space: nowrap;">
                         <?= formatINR((float)$exp['amount']) ?>
                     </td>
-                    <td style="color: var(--text-muted); font-size: 0.825rem;"><?= e($exp['notes'] ?: '—') ?></td>
+                    <td class="text-muted"><?= e($exp['notes'] ?: '—') ?></td>
                 </tr>
                 <?php endforeach; endif; ?>
             </tbody>
@@ -243,65 +263,33 @@ include __DIR__ . '/../includes/header.php';
 
 <script>
 document.addEventListener('DOMContentLoaded', () => {
+    if (!window.FinanceCharts) return;
+
     const trend = <?= json_encode($trendData) ?>;
     const cumulativeSavings = <?= json_encode($cumulativeSavingsData) ?>;
     const categories = <?= json_encode($categoryBreakdown) ?>;
     const paymentMethods = <?= json_encode($paymentMethods) ?>;
 
-    // 0. Cumulative Savings Chart
-    if (document.getElementById('cumulativeSavingsChart') && cumulativeSavings.length) {
+    window.FinanceCharts.observeAndRender('cumulativeSavingsChart', () => {
         window.FinanceCharts.createCumulativeSavingsChart('cumulativeSavingsChart', cumulativeSavings);
-    }
+    });
 
-    // 1. Trend Chart
-    if (document.getElementById('analyticsTrendChart') && trend.length) {
+    window.FinanceCharts.observeAndRender('analyticsTrendChart', () => {
         window.FinanceCharts.createCashFlowChart('analyticsTrendChart', trend);
-    }
+    });
 
-    // 2. Category Donut
-    if (document.getElementById('analyticsCategoryChart') && categories.length) {
+    window.FinanceCharts.observeAndRender('analyticsCategoryChart', () => {
         window.FinanceCharts.createExpenseDonutChart('analyticsCategoryChart', categories);
-    }
+    });
 
-    // 3. Payment Methods Chart
-    if (document.getElementById('paymentMethodsChart') && paymentMethods.length) {
-        const ctx = document.getElementById('paymentMethodsChart').getContext('2d');
-        const labels = paymentMethods.map(p => p.payment_method.toUpperCase());
-        const data = paymentMethods.map(p => parseFloat(p.total));
-
-        new Chart(ctx, {
-            type: 'bar',
-            data: {
-                labels: labels,
-                datasets: [{
-                    label: 'Spent (₹)',
-                    data: data,
-                    backgroundColor: ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#06b6d4'],
-                    borderRadius: 8
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: { display: false },
-                    tooltip: {
-                        callbacks: {
-                            label: function(ctx) { return ' ' + window.FinanceCharts.formatINR(ctx.raw); }
-                        }
-                    }
-                },
-                scales: {
-                    x: { grid: { display: false } },
-                    y: {
-                        ticks: {
-                            callback: function(v) { return '₹' + v; }
-                        }
-                    }
-                }
-            }
-        });
-    }
+    window.FinanceCharts.observeAndRender('paymentMethodsChart', () => {
+        window.FinanceCharts.createBarChart(
+            'paymentMethodsChart',
+            paymentMethods.map(p => (p.payment_method || '').toUpperCase()),
+            paymentMethods.map(p => parseFloat(p.total) || 0),
+            'Spent (₹)'
+        );
+    });
 });
 </script>
 
