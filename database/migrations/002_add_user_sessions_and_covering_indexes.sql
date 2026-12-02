@@ -1,7 +1,8 @@
 -- =====================================================================
 -- Migration 002: Persistent Multi-Device Auth Sessions & Covering Indexes
 -- Non-destructive & idempotent: safe to run on existing databases.
--- Never drops tables or modifies existing financial records.
+-- Compatible with MySQL 5.7/8.x, MariaDB, Aiven, TiDB Cloud, and PDO
+-- without requiring DELIMITER or CREATE PROCEDURE privileges.
 -- =====================================================================
 
 CREATE TABLE IF NOT EXISTS `user_sessions` (
@@ -28,33 +29,38 @@ CREATE TABLE IF NOT EXISTS `user_sessions` (
   CONSTRAINT `fk_us_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-DROP PROCEDURE IF EXISTS `myfinance_add_index_if_missing_v2`;
+-- Index: expenses(user_id, expense_date, created_at)
+SET @mf_idx_exp := (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'expenses' AND INDEX_NAME = 'idx_expense_user_date_created'
+);
+SET @mf_sql_exp := IF(@mf_idx_exp = 0,
+    'ALTER TABLE `expenses` ADD INDEX `idx_expense_user_date_created` (`user_id`, `expense_date`, `created_at`)',
+    'SELECT 1');
+PREPARE mf_stmt_exp FROM @mf_sql_exp;
+EXECUTE mf_stmt_exp;
+DEALLOCATE PREPARE mf_stmt_exp;
 
-DELIMITER $$
-CREATE PROCEDURE `myfinance_add_index_if_missing_v2`(
-    IN p_table VARCHAR(64),
-    IN p_index VARCHAR(64),
-    IN p_cols  VARCHAR(255)
-)
-BEGIN
-    DECLARE v_exists INT DEFAULT 0;
-    SELECT COUNT(*) INTO v_exists
-    FROM INFORMATION_SCHEMA.STATISTICS
-    WHERE TABLE_SCHEMA = DATABASE()
-      AND TABLE_NAME = p_table
-      AND INDEX_NAME = p_index;
+-- Index: income(user_id, income_date, created_at)
+SET @mf_idx_inc := (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'income' AND INDEX_NAME = 'idx_income_user_date_created'
+);
+SET @mf_sql_inc := IF(@mf_idx_inc = 0,
+    'ALTER TABLE `income` ADD INDEX `idx_income_user_date_created` (`user_id`, `income_date`, `created_at`)',
+    'SELECT 1');
+PREPARE mf_stmt_inc FROM @mf_sql_inc;
+EXECUTE mf_stmt_inc;
+DEALLOCATE PREPARE mf_stmt_inc;
 
-    IF v_exists = 0 THEN
-        SET @ddl = CONCAT('ALTER TABLE `', p_table, '` ADD INDEX `', p_index, '` (', p_cols, ')');
-        PREPARE stmt FROM @ddl;
-        EXECUTE stmt;
-        DEALLOCATE PREPARE stmt;
-    END IF;
-END$$
-DELIMITER ;
-
-CALL `myfinance_add_index_if_missing_v2`('expenses', 'idx_expense_user_date_created', '`user_id`, `expense_date`, `created_at`');
-CALL `myfinance_add_index_if_missing_v2`('income', 'idx_income_user_date_created', '`user_id`, `income_date`, `created_at`');
-CALL `myfinance_add_index_if_missing_v2`('friend_transactions', 'idx_ft_user_date_created', '`user_id`, `transaction_date`, `created_at`');
-
-DROP PROCEDURE IF EXISTS `myfinance_add_index_if_missing_v2`;
+-- Index: friend_transactions(user_id, transaction_date, created_at)
+SET @mf_idx_ft := (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'friend_transactions' AND INDEX_NAME = 'idx_ft_user_date_created'
+);
+SET @mf_sql_ft := IF(@mf_idx_ft = 0,
+    'ALTER TABLE `friend_transactions` ADD INDEX `idx_ft_user_date_created` (`user_id`, `transaction_date`, `created_at`)',
+    'SELECT 1');
+PREPARE mf_stmt_ft FROM @mf_sql_ft;
+EXECUTE mf_stmt_ft;
+DEALLOCATE PREPARE mf_stmt_ft;

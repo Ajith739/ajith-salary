@@ -84,8 +84,9 @@ define('AUTH_ABSOLUTE_EXPIRY_DAYS', max(1, (int)envValue('AUTH_ABSOLUTE_EXPIRY_D
 define('AUTH_TOKEN_ROTATION_DAYS', max(1, (int)envValue('AUTH_TOKEN_ROTATION_DAYS', '7')));
 define('AUTH_ACTIVITY_THROTTLE_SECONDS', max(60, (int)envValue('AUTH_ACTIVITY_THROTTLE_SECONDS', '900')));
 define('TRUST_PROXY', in_array(strtolower((string)envValue('TRUST_PROXY', '')), ['1', 'true', 'yes', 'on'], true)
-    || getenv('VERCEL') !== false
-    || getenv('VERCEL_ENV') !== false);
+    || envValue('VERCEL') !== null
+    || envValue('VERCEL_ENV') !== null
+    || envValue('VERCEL_URL') !== null);
 
 // Security Secret Key (must be set via APP_SECRET env var in production)
 $_appSecret = envValue('APP_SECRET');

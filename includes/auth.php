@@ -42,16 +42,154 @@ function isHttps(): bool {
  */
 function startSecureSession(int $cookieLifetime = SESSION_LIFETIME): void {
     if (session_status() === PHP_SESSION_NONE) {
-        session_name(SESSION_NAME);
-        session_set_cookie_params([
-            'lifetime' => $cookieLifetime,
-            'path'     => '/',
-            'secure'   => isHttps(),
-            'httponly' => true,
-            'samesite' => 'Lax'
-        ]);
-        session_start();
+        if (!headers_sent()) {
+            // Ensure file-based session storage points to a writable directory in serverless environments
+            if (strtolower((string)ini_get('session.save_handler')) === 'files') {
+                $savePath = (string)session_save_path();
+                $actualDir = str_contains($savePath, ';') ? substr($savePath, (int)strrpos($savePath, ';') + 1) : $savePath;
+                if ($actualDir === '' || !@is_dir($actualDir) || !@is_writable($actualDir)) {
+                    $tmpDir = rtrim(sys_get_temp_dir(), '/\\');
+                    if ($tmpDir !== '' && @is_dir($tmpDir) && @is_writable($tmpDir)) {
+                        session_save_path($tmpDir);
+                    }
+                }
+            }
+
+            session_name(SESSION_NAME);
+            session_set_cookie_params([
+                'lifetime' => $cookieLifetime,
+                'path'     => '/',
+                'secure'   => isHttps(),
+                'httponly' => true,
+                'samesite' => 'Lax'
+            ]);
+            @session_start();
+        }
     }
+}
+
+/**
+ * Safely check whether a PDOException indicates a missing table or column (SQLSTATE 42S02 / 42S22).
+ */
+function isSchemaMissingException(Throwable $e): bool {
+    if (!($e instanceof PDOException)) {
+        return false;
+    }
+    $sqlState = (string)$e->getCode();
+    if (in_array($sqlState, ['42S02', '42S22'], true)) {
+        return true;
+    }
+    $driverCode = isset($e->errorInfo[1]) ? (int)$e->errorInfo[1] : 0;
+    return in_array($driverCode, [1146, 1054], true);
+}
+
+/**
+ * Resolve compatible SQL type for user_sessions.user_id matching users.id signedness/width.
+ */
+function resolveUsersIdColumnSqlType(PDO $db): string {
+    try {
+        $col = $db->query("SHOW COLUMNS FROM `users` LIKE 'id'")->fetch();
+        $rawType = strtolower((string)($col['Type'] ?? ''));
+        $isBig = str_contains($rawType, 'bigint');
+        $isUnsigned = str_contains($rawType, 'unsigned');
+        if ($isBig) {
+            return $isUnsigned ? 'BIGINT UNSIGNED' : 'BIGINT';
+        }
+        if ($rawType !== '') {
+            return $isUnsigned ? 'INT UNSIGNED' : 'INT';
+        }
+    } catch (Throwable $e) {
+        error_log('Could not inspect users.id column type: ' . $e->getMessage());
+    }
+    return 'INT UNSIGNED';
+}
+
+/**
+ * Idempotently & non-destructively ensure `user_sessions` exists with all required columns/indexes.
+ * Safe when deploying to a cloud DB before manual SQL migration has been run.
+ */
+function ensureUserSessionsTable(PDO $db, bool $force = false): bool {
+    static $ensured = false;
+    if ($ensured && !$force) {
+        return true;
+    }
+
+    $userIdType = resolveUsersIdColumnSqlType($db);
+    $baseColumns = "
+        `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        `user_id` {$userIdType} NOT NULL,
+        `selector` VARCHAR(32) NOT NULL,
+        `token_hash` CHAR(64) NOT NULL,
+        `previous_token_hash` CHAR(64) DEFAULT NULL,
+        `device_name` VARCHAR(120) NOT NULL DEFAULT 'Unknown Device',
+        `browser_name` VARCHAR(60) NOT NULL DEFAULT 'Browser',
+        `os_name` VARCHAR(60) NOT NULL DEFAULT 'Unknown OS',
+        `device_type` ENUM('desktop','mobile','tablet','other') NOT NULL DEFAULT 'desktop',
+        `user_agent` VARCHAR(512) DEFAULT NULL,
+        `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        `last_activity_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        `last_rotated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        `idle_expires_at` DATETIME NOT NULL,
+        `expires_at` DATETIME NOT NULL,
+        `revoked_at` DATETIME DEFAULT NULL,
+        PRIMARY KEY (`id`),
+        UNIQUE KEY `uk_us_selector` (`selector`),
+        KEY `idx_us_user_active` (`user_id`, `revoked_at`, `expires_at`),
+        KEY `idx_us_token_hash` (`token_hash`)";
+
+    $sqlWithFk = "CREATE TABLE IF NOT EXISTS `user_sessions` ({$baseColumns},
+        CONSTRAINT `fk_us_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+
+    $sqlWithoutFk = "CREATE TABLE IF NOT EXISTS `user_sessions` ({$baseColumns}
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+
+    try {
+        $db->exec($sqlWithFk);
+    } catch (Throwable $fkErr) {
+        error_log('user_sessions FK creation note: ' . $fkErr->getMessage() . ' — retrying without FK.');
+        try {
+            $db->exec($sqlWithoutFk);
+        } catch (Throwable $plainErr) {
+            error_log('ensureUserSessionsTable create failed: ' . $plainErr->getMessage());
+            return false;
+        }
+    }
+
+    // Verify all expected columns exist on any pre-existing table (non-destructive)
+    try {
+        $existingCols = [];
+        foreach ($db->query('SHOW COLUMNS FROM `user_sessions`')->fetchAll() as $col) {
+            if (!empty($col['Field'])) {
+                $existingCols[(string)$col['Field']] = true;
+            }
+        }
+
+        $requiredCols = [
+            'previous_token_hash' => "ALTER TABLE `user_sessions` ADD COLUMN `previous_token_hash` CHAR(64) DEFAULT NULL AFTER `token_hash`",
+            'device_name'         => "ALTER TABLE `user_sessions` ADD COLUMN `device_name` VARCHAR(120) NOT NULL DEFAULT 'Unknown Device' AFTER `previous_token_hash`",
+            'browser_name'        => "ALTER TABLE `user_sessions` ADD COLUMN `browser_name` VARCHAR(60) NOT NULL DEFAULT 'Browser' AFTER `device_name`",
+            'os_name'             => "ALTER TABLE `user_sessions` ADD COLUMN `os_name` VARCHAR(60) NOT NULL DEFAULT 'Unknown OS' AFTER `browser_name`",
+            'device_type'         => "ALTER TABLE `user_sessions` ADD COLUMN `device_type` ENUM('desktop','mobile','tablet','other') NOT NULL DEFAULT 'desktop' AFTER `os_name`",
+            'user_agent'          => "ALTER TABLE `user_sessions` ADD COLUMN `user_agent` VARCHAR(512) DEFAULT NULL AFTER `device_type`",
+            'last_activity_at'    => "ALTER TABLE `user_sessions` ADD COLUMN `last_activity_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP",
+            'last_rotated_at'     => "ALTER TABLE `user_sessions` ADD COLUMN `last_rotated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP",
+            'idle_expires_at'     => "ALTER TABLE `user_sessions` ADD COLUMN `idle_expires_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP",
+            'expires_at'          => "ALTER TABLE `user_sessions` ADD COLUMN `expires_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP",
+            'revoked_at'          => "ALTER TABLE `user_sessions` ADD COLUMN `revoked_at` DATETIME DEFAULT NULL",
+        ];
+
+        foreach ($requiredCols as $colName => $alterSql) {
+            if (!isset($existingCols[$colName])) {
+                $db->exec($alterSql);
+            }
+        }
+    } catch (Throwable $colErr) {
+        error_log('ensureUserSessionsTable column sync warning: ' . $colErr->getMessage());
+    }
+
+    $ensured = true;
+    return true;
 }
 
 /**
@@ -82,12 +220,14 @@ function parseDeviceInfo(?string $ua): array {
     elseif (stripos($ua, 'Linux') !== false) { $os = 'Linux'; $type = 'desktop'; }
     elseif ($ua === '') { $type = 'other'; }
 
+    $safeUa = preg_replace('/[^\x20-\x7E]/', '', substr($ua, 0, 500));
+
     return [
         'browser_name' => $browser,
         'os_name'      => $os,
         'device_type'  => $type,
         'device_name'  => $browser . ' on ' . $os,
-        'user_agent'   => substr($ua, 0, 500)
+        'user_agent'   => $safeUa
     ];
 }
 
@@ -129,7 +269,7 @@ function clearAuthCookie(): void {
  * Create a new DB-backed persistent device session and set opaque auth cookie.
  */
 function createPersistentSession(int $userId): ?int {
-    $db = getDB();
+    $db = getDB(true);
     $selector = bin2hex(random_bytes(12));   // 24 hex chars (96 bits)
     $validator = bin2hex(random_bytes(32));  // 64 hex chars (256 bits)
     $tokenHash = hash('sha256', $validator);
@@ -139,14 +279,12 @@ function createPersistentSession(int $userId): ?int {
     $absSeconds = AUTH_ABSOLUTE_EXPIRY_DAYS * 86400;
     $cookieSeconds = min(AUTH_REMEMBER_DAYS, AUTH_ABSOLUTE_EXPIRY_DAYS) * 86400;
 
-    $stmt = $db->prepare(
-        'INSERT INTO user_sessions
+    $insertSql = 'INSERT INTO user_sessions
          (user_id, selector, token_hash, device_name, browser_name, os_name, device_type, user_agent,
           created_at, last_activity_at, last_rotated_at, idle_expires_at, expires_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW(), NOW(),
-                 DATE_ADD(NOW(), INTERVAL ? SECOND), DATE_ADD(NOW(), INTERVAL ? SECOND))'
-    );
-    $stmt->execute([
+                 DATE_ADD(NOW(), INTERVAL ? SECOND), DATE_ADD(NOW(), INTERVAL ? SECOND))';
+    $params = [
         $userId,
         $selector,
         $tokenHash,
@@ -157,7 +295,20 @@ function createPersistentSession(int $userId): ?int {
         $device['user_agent'],
         $idleSeconds,
         $absSeconds
-    ]);
+    ];
+
+    try {
+        $stmt = $db->prepare($insertSql);
+        $stmt->execute($params);
+    } catch (PDOException $e) {
+        if (isSchemaMissingException($e) && ensureUserSessionsTable($db, true)) {
+            $stmt = $db->prepare($insertSql);
+            $stmt->execute($params);
+        } else {
+            throw $e;
+        }
+    }
+
     $sessionId = (int)$db->lastInsertId();
 
     setOpaqueAuthCookie($selector, $validator, time() + $cookieSeconds);
@@ -187,16 +338,25 @@ function verifyActiveSessionRecord(): bool {
 
     try {
         $db = getDB(true);
-        $stmt = $db->prepare(
-            'SELECT id, selector, revoked_at,
+        $sql = 'SELECT id, selector, revoked_at,
                     (expires_at <= NOW() OR idle_expires_at <= NOW()) AS is_expired,
                     TIMESTAMPDIFF(SECOND, last_activity_at, NOW()) AS idle_secs,
                     TIMESTAMPDIFF(SECOND, last_rotated_at, NOW()) AS rotate_secs
              FROM user_sessions
-             WHERE id = ? AND user_id = ? LIMIT 1'
-        );
-        $stmt->execute([$sessionId, $userId]);
-        $row = $stmt->fetch();
+             WHERE id = ? AND user_id = ? LIMIT 1';
+        try {
+            $stmt = $db->prepare($sql);
+            $stmt->execute([$sessionId, $userId]);
+            $row = $stmt->fetch();
+        } catch (PDOException $schemaErr) {
+            if (isSchemaMissingException($schemaErr) && ensureUserSessionsTable($db, true)) {
+                $stmt = $db->prepare($sql);
+                $stmt->execute([$sessionId, $userId]);
+                $row = $stmt->fetch();
+            } else {
+                throw $schemaErr;
+            }
+        }
 
         if (!$row || $row['revoked_at'] !== null || (int)$row['is_expired'] === 1) {
             $_SESSION = [];
@@ -321,18 +481,27 @@ function restoreAuthFromCookie(): bool {
 
     try {
         $db = getDB(true);
-        $stmt = $db->prepare(
-            'SELECT s.id, s.user_id, s.selector, s.token_hash, s.previous_token_hash, s.revoked_at,
+        $restoreSql = 'SELECT s.id, s.user_id, s.selector, s.token_hash, s.previous_token_hash, s.revoked_at,
                     (s.expires_at <= NOW() OR s.idle_expires_at <= NOW()) AS is_expired,
                     TIMESTAMPDIFF(SECOND, s.last_rotated_at, NOW()) AS rotate_secs,
                     TIMESTAMPDIFF(SECOND, s.last_activity_at, NOW()) AS idle_secs,
                     u.name, u.email, u.theme, u.created_at
              FROM user_sessions s
              INNER JOIN users u ON u.id = s.user_id
-             WHERE s.selector = ? LIMIT 1'
-        );
-        $stmt->execute([$selector]);
-        $row = $stmt->fetch();
+             WHERE s.selector = ? LIMIT 1';
+        try {
+            $stmt = $db->prepare($restoreSql);
+            $stmt->execute([$selector]);
+            $row = $stmt->fetch();
+        } catch (PDOException $schemaErr) {
+            if (isSchemaMissingException($schemaErr) && ensureUserSessionsTable($db, true)) {
+                $stmt = $db->prepare($restoreSql);
+                $stmt->execute([$selector]);
+                $row = $stmt->fetch();
+            } else {
+                throw $schemaErr;
+            }
+        }
 
         if (!$row) {
             clearAuthCookie();
@@ -367,8 +536,8 @@ function restoreAuthFromCookie(): bool {
 
         // Valid persistent session — regenerate PHP session ID to prevent fixation
         startSecureSession();
-        if (session_status() === PHP_SESSION_ACTIVE) {
-            session_regenerate_id(true);
+        if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
+            @session_regenerate_id(true);
         }
 
         $theme = in_array(($row['theme'] ?? 'light'), ['light', 'dark'], true) ? $row['theme'] : 'light';
@@ -499,7 +668,7 @@ function getCurrentUser(): ?array {
  * Register a new user.
  */
 function registerUser(string $name, string $email, string $password): array {
-    $db = getDB();
+    $db = getDB(true);
 
     $stmt = $db->prepare('SELECT id FROM users WHERE email = ? LIMIT 1');
     $stmt->execute([$email]);
@@ -551,7 +720,7 @@ function loginUser(string $email, string $password, ?bool $remember = null): arr
         $remember = AUTH_REMEMBER_DEFAULT;
     }
 
-    $db = getDB();
+    $db = getDB(true);
     $stmt = $db->prepare('SELECT id, name, email, password_hash, theme FROM users WHERE email = ? LIMIT 1');
     $stmt->execute([$email]);
     $user = $stmt->fetch();
@@ -560,13 +729,22 @@ function loginUser(string $email, string $password, ?bool $remember = null): arr
         return ['success' => false, 'message' => 'Invalid email or password.'];
     }
 
+    $userId = (int)$user['id'];
+    if (password_needs_rehash($user['password_hash'], PASSWORD_DEFAULT)) {
+        try {
+            $newHash = password_hash($password, PASSWORD_DEFAULT);
+            $db->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([$newHash, $userId]);
+        } catch (Throwable $rehashErr) {
+            error_log('Password rehash skipped: ' . $rehashErr->getMessage());
+        }
+    }
+
     startSecureSession($remember ? SESSION_LIFETIME : 0);
-    if (session_status() === PHP_SESSION_ACTIVE) {
-        session_regenerate_id(true);
+    if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
+        @session_regenerate_id(true);
     }
 
     $theme = in_array(($user['theme'] ?? 'light'), ['light', 'dark'], true) ? $user['theme'] : 'light';
-    $userId = (int)$user['id'];
 
     $_SESSION['user_id'] = $userId;
     $_SESSION['user_name'] = (string)$user['name'];
@@ -590,17 +768,26 @@ function loginUser(string $email, string $password, ?bool $remember = null): arr
  * List active persistent device sessions for a user.
  */
 function getUserActiveSessions(int $userId): array {
-    $db = getDB();
-    $stmt = $db->prepare(
-        'SELECT id, selector, device_name, browser_name, os_name, device_type,
+    $db = getDB(true);
+    $sql = 'SELECT id, selector, device_name, browser_name, os_name, device_type,
                 created_at, last_activity_at, expires_at, idle_expires_at,
                 GREATEST(0, TIMESTAMPDIFF(SECOND, last_activity_at, NOW())) AS idle_seconds
          FROM user_sessions
          WHERE user_id = ? AND revoked_at IS NULL AND expires_at > NOW() AND idle_expires_at > NOW()
-         ORDER BY last_activity_at DESC'
-    );
-    $stmt->execute([$userId]);
-    return $stmt->fetchAll();
+         ORDER BY last_activity_at DESC';
+    try {
+        $stmt = $db->prepare($sql);
+        $stmt->execute([$userId]);
+        return $stmt->fetchAll();
+    } catch (PDOException $e) {
+        if (isSchemaMissingException($e) && ensureUserSessionsTable($db, true)) {
+            $stmt = $db->prepare($sql);
+            $stmt->execute([$userId]);
+            return $stmt->fetchAll();
+        }
+        error_log('getUserActiveSessions error [SQLSTATE=' . $e->getCode() . ']: ' . $e->getMessage());
+        return [];
+    }
 }
 
 /**

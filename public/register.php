@@ -36,13 +36,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($password !== $confirm) {
             $error = 'Passwords do not match.';
         } else {
-            $result = registerUser($name, $email, $password);
-            if ($result['success']) {
-                loginUser($email, $password, AUTH_REMEMBER_DEFAULT);
-                header('Location: dashboard.php');
-                exit;
+            try {
+                $result = registerUser($name, $email, $password);
+                if ($result['success']) {
+                    loginUser($email, $password, AUTH_REMEMBER_DEFAULT);
+                    header('Location: dashboard.php');
+                    exit;
+                }
+                $error = $result['message'];
+            } catch (PDOException $e) {
+                error_log(sprintf(
+                    'MyFinance register DB failure [SQLSTATE=%s driver=%s]: %s',
+                    (string)$e->getCode(),
+                    (string)($e->errorInfo[1] ?? 'none'),
+                    $e->getMessage()
+                ));
+                $error = 'Registration service is temporarily unavailable due to a database issue. Please try again shortly.';
+            } catch (Throwable $e) {
+                error_log(sprintf(
+                    'MyFinance register unexpected error [%s in %s:%d]: %s',
+                    get_class($e),
+                    basename($e->getFile()),
+                    (int)$e->getLine(),
+                    $e->getMessage()
+                ));
+                $error = 'Unable to create your account right now. Please try again shortly.';
             }
-            $error = $result['message'];
         }
     }
 }

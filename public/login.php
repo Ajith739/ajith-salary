@@ -39,9 +39,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     exit;
                 }
                 $error = $result['message'];
+            } catch (PDOException $e) {
+                error_log(sprintf(
+                    'MyFinance login DB failure [SQLSTATE=%s driver=%s]: %s',
+                    (string)$e->getCode(),
+                    (string)($e->errorInfo[1] ?? 'none'),
+                    $e->getMessage()
+                ));
+                $error = 'Authentication service is temporarily unavailable due to a database issue. Please try again shortly.';
             } catch (Throwable $e) {
-                error_log('Login error: ' . $e->getMessage());
-                $error = 'Unable to sign in right now. Please try again shortly.';
+                error_log(sprintf(
+                    'MyFinance login unexpected error [%s in %s:%d]: %s',
+                    get_class($e),
+                    basename($e->getFile()),
+                    (int)$e->getLine(),
+                    $e->getMessage()
+                ));
+                $error = 'Unable to sign in right now due to a temporary server issue. Please try again shortly.';
             }
         }
     }

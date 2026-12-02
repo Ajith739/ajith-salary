@@ -65,7 +65,7 @@ function getDB(bool $throwOnError = false): PDO {
     $dsn = null;
     $isLocalhost = (DB_HOST === 'localhost' || DB_HOST === '127.0.0.1');
 
-    if ($isLocalhost) {
+    if (APP_ENV !== 'production' && $isLocalhost) {
         $socketPaths = [
             '/Applications/XAMPP/xamppfiles/var/mysql/mysql.sock',
             '/tmp/mysql.sock',
@@ -94,11 +94,22 @@ function getDB(bool $throwOnError = false): PDO {
 
     if (DB_SSL) {
         if (DB_SSL_CA !== '' && defined('PDO::MYSQL_ATTR_SSL_CA')) {
-            $caPath = DB_SSL_CA;
-            if (!is_file($caPath) && is_file(ROOT_PATH . '/' . ltrim($caPath, '/'))) {
-                $caPath = ROOT_PATH . '/' . ltrim($caPath, '/');
+            $caRaw = str_replace('\n', "\n", trim(DB_SSL_CA));
+            if (strpos($caRaw, 'BEGIN CERTIFICATE') !== false) {
+                $tmpCa = rtrim(sys_get_temp_dir(), '/\\') . '/myfinance-db-ca-' . substr(hash('sha256', $caRaw), 0, 12) . '.pem';
+                if (!is_file($tmpCa)) {
+                    @file_put_contents($tmpCa, $caRaw . "\n", LOCK_EX);
+                }
+                if (is_file($tmpCa)) {
+                    $options[PDO::MYSQL_ATTR_SSL_CA] = $tmpCa;
+                }
+            } else {
+                $caPath = $caRaw;
+                if (!is_file($caPath) && is_file(ROOT_PATH . '/' . ltrim($caPath, '/'))) {
+                    $caPath = ROOT_PATH . '/' . ltrim($caPath, '/');
+                }
+                $options[PDO::MYSQL_ATTR_SSL_CA] = $caPath;
             }
-            $options[PDO::MYSQL_ATTR_SSL_CA] = $caPath;
         }
         if (defined('PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT')) {
             $options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = DB_SSL_VERIFY;
